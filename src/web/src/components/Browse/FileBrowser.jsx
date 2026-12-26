@@ -386,7 +386,7 @@ const FileBrowser = ({
           sortDirection,
         );
       }),
-    [childDirs, filesByDir, sortBy, sortDirection, sep],
+    [childDirs, filesByDir, sep, sortBy, sortDirection],
   );
 
   const sortedFilesInRoot = useMemo(
