@@ -9,22 +9,22 @@
 
 A modern client-server application for the [Soulseek](https://www.slsknet.org/news/) file-sharing network.
 
-## Customizations
+## Customizations of this Fork
 
-Public:
+### Search:
+- Increased initial search results from 5 to 50 and Show more results from 5 to 100
+- Added "Show Only Lossless" filter to search results, on by default
+- Added another filter for search results based on Sample Rate, use "minsamplerate:" or "minsr:"
+- The filter "Hide results with No Free Slots" in search results is on by default.
 
-- Added Only-Show-Lossless filter to search results, off by default
-- Added another search results filtering method based on Sample Rate (minsamplerate/minsr)
-- Added a sort function in search results (from same response/folder) and Browse user files based on filename, Size, Attributes or Length
+### Transfers:
 - Added a toggle option to fold all Transfers (Uploads and Downloads)
 
-Personal:
 
-- All config files (including the .yml file) will be placed in the same folder, no need for %localappdata%/slskd
-- No-free-slot filter in search results on by default
-- Only-Show-Lossless filter in search results on by default
-- Increased initial search results from 5 to 50 and Show more results from 5 to 100
-- Folder in Brows User Files are collapsed by default, can be unfolded seperately (by @droserasprout)
+### Other
+- Added a sort function in search results and Browse shares based on filename, Size, Attributes or Length (click the attribute to sort)
+- When compiling into windows executable, all config files (including the .yml file) will be placed in the same folder, not in %localappdata%/slskd
+
 
 ## Features
 
