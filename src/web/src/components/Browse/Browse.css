@@ -132,7 +132,6 @@
 .browse-folderlist-icon {
   float: left;
   color: var(--slskd-browse-folderlist-header-color) !important;
-  margin-right: 3px !important;
 }
 
 .browse-folderlist-icon.selected {
