@@ -65,6 +65,42 @@ const getAttributes = (files) => {
   return '';
 };
 
+const getFileSortValue = (file, sortBy) => {
+  switch (sortBy) {
+    case 'name':
+      return (getFileName(file.filename) || file.filename || '').toLowerCase();
+    case 'size':
+      return file.size || 0;
+    case 'attributes':
+      return formatAttributes(file);
+    case 'length':
+      return file.length || 0;
+    default:
+      return '';
+  }
+};
+
+const getDirSortValue = (dir, childFiles, sortBy, sep) => {
+  switch (sortBy) {
+    case 'name':
+      return (dir.name.split(sep).pop() || '').toLowerCase();
+    case 'size':
+      return childFiles.reduce((sum, f) => sum + (f.size || 0), 0);
+    case 'attributes':
+      return getAttributes(childFiles);
+    case 'length':
+      return childFiles.reduce((sum, f) => sum + (f.length || 0), 0);
+    default:
+      return '';
+  }
+};
+
+const compareValues = (a, b, direction) => {
+  if (a < b) return direction === 'asc' ? -1 : 1;
+  if (a > b) return direction === 'asc' ? 1 : -1;
+  return 0;
+};
+
 const File = ({ disabled, file, indent, locked, onSelectionChange }) => (
   <Table.Row>
     <Table.Cell className="filelist-selector">
@@ -184,26 +220,56 @@ const Directory = ({
   onExpand,
   onSelectionChange,
   sep,
-}) => (
-  <>
-    <DirectoryRow
-      childFiles={childFiles}
-      dir={dir}
-      directorySuffix={directorySuffix}
-      disabled={disabled}
-      isExpanded={isExpanded}
-      onExpand={onExpand}
-      onSelectionChange={onSelectionChange}
-      sep={sep}
-    />
-    {isExpanded && (
-      <>
-        {(dir.children || []).map((subChild) => {
-          const subPrefix = subChild.name + sep;
-          const subChildFiles = childFiles.filter((f) =>
-            f.filename.startsWith(subPrefix),
-          );
-          return (
+  sortBy,
+  sortDirection,
+}) => {
+  const sortedChildren = useMemo(() => {
+    if (!isExpanded) return [];
+    return (dir.children || [])
+      .map((subChild) => {
+        const subPrefix = subChild.name + sep;
+        const subChildFiles = childFiles.filter((f) =>
+          f.filename.startsWith(subPrefix),
+        );
+        return { subChild, subChildFiles };
+      })
+      .sort((a, b) =>
+        compareValues(
+          getDirSortValue(a.subChild, a.subChildFiles, sortBy, sep),
+          getDirSortValue(b.subChild, b.subChildFiles, sortBy, sep),
+          sortDirection,
+        ),
+      );
+  }, [dir.children, childFiles, sep, sortBy, sortDirection, isExpanded]);
+
+  const sortedFiles = useMemo(() => {
+    if (!isExpanded) return [];
+    return (dir.files || [])
+      .slice()
+      .sort((a, b) =>
+        compareValues(
+          getFileSortValue(a, sortBy),
+          getFileSortValue(b, sortBy),
+          sortDirection,
+        ),
+      );
+  }, [dir.files, sortBy, sortDirection, isExpanded]);
+
+  return (
+    <>
+      <DirectoryRow
+        childFiles={childFiles}
+        dir={dir}
+        directorySuffix={directorySuffix}
+        disabled={disabled}
+        isExpanded={isExpanded}
+        onExpand={onExpand}
+        onSelectionChange={onSelectionChange}
+        sep={sep}
+      />
+      {isExpanded && (
+        <>
+          {sortedChildren.map(({ subChild, subChildFiles }) => (
             <DirectoryRow
               childFiles={subChildFiles}
               dir={subChild}
@@ -212,12 +278,8 @@ const Directory = ({
               key={subChild.name}
               sep={sep}
             />
-          );
-        })}
-        {(dir.files || [])
-          .slice()
-          .sort((a, b) => a.filename.localeCompare(b.filename))
-          .map((f) => {
+          ))}
+          {sortedFiles.map((f) => {
             const fullFilename = `${dir.name}${sep}${f.filename}`;
             return (
               <File
@@ -227,10 +289,11 @@ const Directory = ({
               />
             );
           })}
-      </>
-    )}
-  </>
-);
+        </>
+      )}
+    </>
+  );
+};
 
 const FileBrowser = ({
   directorySuffix,
@@ -245,6 +308,17 @@ const FileBrowser = ({
   separator,
 }) => {
   const [folded, setFolded] = useState(false);
+  const [sortBy, setSortBy] = useState('name');
+  const [sortDirection, setSortDirection] = useState('asc');
+
+  const handleSort = (column) => {
+    if (sortBy === column) {
+      setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortBy(column);
+      setSortDirection('asc');
+    }
+  };
 
   // flatten the list of files that we've been given and turn it into a map
   // keyed on the fully qualified name of the file and with a value of the file object
@@ -262,12 +336,10 @@ const FileBrowser = ({
 
   const filesInRoot = useMemo(
     () =>
-      (rootDirectory?.files || [])
-        .map((f) => ({
-          ...f,
-          fullFilename: `${directoryName}${sep}${f.filename}`,
-        }))
-        .sort((a, b) => a.filename.localeCompare(b.filename)),
+      (rootDirectory?.files || []).map((f) => ({
+        ...f,
+        fullFilename: `${directoryName}${sep}${f.filename}`,
+      })),
     [directoryName, rootDirectory, sep],
   );
 
@@ -303,6 +375,34 @@ const FileBrowser = ({
     return map;
   }, [directoryName, files, sep]);
 
+  const sortedChildDirs = useMemo(
+    () =>
+      childDirs.slice().sort((a, b) => {
+        const aFiles = filesByDir.get(a.name) || [];
+        const bFiles = filesByDir.get(b.name) || [];
+        return compareValues(
+          getDirSortValue(a, aFiles, sortBy, sep),
+          getDirSortValue(b, bFiles, sortBy, sep),
+          sortDirection,
+        );
+      }),
+    [childDirs, filesByDir, sortBy, sortDirection, sep],
+  );
+
+  const sortedFilesInRoot = useMemo(
+    () =>
+      filesInRoot
+        .slice()
+        .sort((a, b) =>
+          compareValues(
+            getFileSortValue(a, sortBy),
+            getFileSortValue(b, sortBy),
+            sortDirection,
+          ),
+        ),
+    [filesInRoot, sortBy, sortDirection],
+  );
+
   const allSelected =
     (files?.length ?? 0) > 0 && files.every((f) => f.selected);
 
@@ -335,6 +435,9 @@ const FileBrowser = ({
   };
 
   const hasContent = filesInRoot.length > 0 || childDirs.length > 0;
+
+  const sortIndicator = (column) =>
+    sortBy === column ? (sortDirection === 'asc' ? ' ↑' : ' ↓') : '';
 
   return (
     <div className={locked ? 'filebrowser-locked' : undefined}>
@@ -373,22 +476,42 @@ const FileBrowser = ({
                   onChange={handleSelectAll}
                 />
               </Table.HeaderCell>
-              <Table.HeaderCell className="filelist-filename">
+              <Table.HeaderCell
+                className="filelist-filename"
+                onClick={() => handleSort('name')}
+                style={{ cursor: 'pointer' }}
+              >
                 {childDirs.length > 0 ? 'Name' : 'File'}
+                {sortIndicator('name')}
               </Table.HeaderCell>
-              <Table.HeaderCell className="filelist-size">
+              <Table.HeaderCell
+                className="filelist-size"
+                onClick={() => handleSort('size')}
+                style={{ cursor: 'pointer' }}
+              >
                 Size
+                {sortIndicator('size')}
               </Table.HeaderCell>
-              <Table.HeaderCell className="filelist-attributes">
+              <Table.HeaderCell
+                className="filelist-attributes"
+                onClick={() => handleSort('attributes')}
+                style={{ cursor: 'pointer' }}
+              >
                 Attributes
+                {sortIndicator('attributes')}
               </Table.HeaderCell>
-              <Table.HeaderCell className="filelist-length">
+              <Table.HeaderCell
+                className="filelist-length"
+                onClick={() => handleSort('length')}
+                style={{ cursor: 'pointer' }}
+              >
                 Length
+                {sortIndicator('length')}
               </Table.HeaderCell>
             </Table.Row>
           </Table.Header>
           <Table.Body>
-            {childDirs.map((child) => (
+            {sortedChildDirs.map((child) => (
               <Directory
                 childFiles={filesByDir.get(child.name) || []}
                 dir={child}
@@ -399,9 +522,11 @@ const FileBrowser = ({
                 onExpand={handleExpandDirectory}
                 onSelectionChange={handleDirToggle}
                 sep={sep}
+                sortBy={sortBy}
+                sortDirection={sortDirection}
               />
             ))}
-            {filesInRoot.map((f) => {
+            {sortedFilesInRoot.map((f) => {
               const flatFile = fileMap.get(f.fullFilename);
               return (
                 <File
