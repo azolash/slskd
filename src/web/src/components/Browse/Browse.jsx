@@ -264,7 +264,8 @@ class Browse extends Component {
     if (!directories.length || directories[0].name === undefined) {
       return [];
     }
-    directories = [...directories].sort((a, b) => a.name.localeCompare(b.name));
+
+    directories.sort((a, b) => a.name.localeCompare(b.name));
 
     // group each directory under its parent path in a single O(N) pass
     const byParent = new Map();
