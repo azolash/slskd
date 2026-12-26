@@ -1,18 +1,33 @@
-// <copyright file="Program.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="Program.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Logging;
@@ -23,8 +38,6 @@ namespace slskd
     using System.Collections.Generic;
     using System.ComponentModel;
     using System.ComponentModel.DataAnnotations;
-    using System.Diagnostics;
-
     using System.IO;
     using System.Linq;
     using System.Net;
@@ -33,24 +46,30 @@ namespace slskd
     using System.Security.Cryptography.X509Certificates;
     using System.Text;
     using System.Text.Json.Serialization;
+    using System.Text.RegularExpressions;
     using System.Threading;
     using System.Threading.Tasks;
     using Asp.Versioning.ApiExplorer;
     using Microsoft.AspNetCore.Authentication.JwtBearer;
     using Microsoft.AspNetCore.Builder;
-    using Microsoft.AspNetCore.DataProtection;
+    using Microsoft.AspNetCore.DataProtection.KeyManagement;
     using Microsoft.AspNetCore.Diagnostics;
     using Microsoft.AspNetCore.Hosting;
     using Microsoft.AspNetCore.Http;
+    using Microsoft.AspNetCore.Server.Kestrel.Core;
+    using Microsoft.Data.Sqlite;
     using Microsoft.EntityFrameworkCore;
     using Microsoft.Extensions.Configuration;
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.FileProviders;
     using Microsoft.Extensions.FileProviders.Physical;
     using Microsoft.IdentityModel.Tokens;
-    using Microsoft.OpenApi.Models;
+    using Microsoft.Net.Http.Headers;
+    using Microsoft.OpenApi;
+    using Prometheus;
     using Prometheus.DotNetRuntime;
     using Prometheus.SystemMetrics;
+    using Prometheus.SystemMetrics.Collectors;
     using Serilog;
     using Serilog.Events;
     using Serilog.Sinks.Grafana.Loki;
@@ -64,20 +83,25 @@ namespace slskd
     using slskd.Integrations.FTP;
     using slskd.Integrations.Pushbullet;
     using slskd.Integrations.Scripts;
+    using slskd.Integrations.VPN;
     using slskd.Integrations.Webhooks;
     using slskd.Messaging;
     using slskd.Relay;
     using slskd.Search;
     using slskd.Search.API;
     using slskd.Shares;
+    using slskd.Telemetry;
     using slskd.Transfers;
     using slskd.Transfers.Downloads;
     using slskd.Transfers.Uploads;
     using slskd.Users;
     using slskd.Validation;
     using Soulseek;
+    using Swashbuckle.AspNetCore.Swagger;
+    using Swashbuckle.AspNetCore.SwaggerGen;
     using Utility.CommandLine;
     using Utility.EnvironmentVariables;
+    using IODirectory = System.IO.Directory;
     using IOFile = System.IO.File;
 
     /// <summary>
@@ -89,6 +113,11 @@ namespace slskd
         ///     The name of the application.
         /// </summary>
         public static readonly string AppName = "slskd";
+
+        /// <summary>
+        ///     The DateTime of the 'genesis' of the application (the initial commit).
+        /// </summary>
+        public static readonly DateTime GenesisDateTime = new(2020, 12, 30, 6, 22, 0, DateTimeKind.Utc);
 
         /// <summary>
         ///     The name of the local share host.
@@ -151,6 +180,14 @@ namespace slskd
         public static string FullVersion { get; } = $"{SemanticVersion} ({InformationalVersion})";
 
         /// <summary>
+        ///     Gets the minor version to identify slskd on the network.
+        /// </summary>
+        /// <remarks>
+        ///     NOTICE: If you have forked slskd, change this number to something else.
+        /// </remarks>
+        public static int NetworkMinorVersion { get; } = 760;
+
+        /// <summary>
         ///     Gets a value indicating whether the current version is a Canary build.
         /// </summary>
         public static bool IsCanary { get; } = AssemblyVersion.Revision == 65534;
@@ -183,6 +220,11 @@ namespace slskd
         [Argument('c', "config", "path to configuration file")]
         [EnvironmentVariable("CONFIG")]
         public static string ConfigurationFile { get; private set; } = null;
+
+        /// <summary>
+        ///     Gets the current configuration overlay, if one has been applied.
+        /// </summary>
+        public static OptionsOverlay ConfigurationOverlay => VolatileOverlayConfigurationSource?.CurrentValue;
 
         /// <summary>
         ///     Gets the path where persistent data is saved.
@@ -237,14 +279,19 @@ namespace slskd
         private static IConfigurationRoot Configuration { get; set; }
         private static OptionsAtStartup OptionsAtStartup { get; } = new OptionsAtStartup();
         private static ILogger Log { get; set; } = new ConsoleWriteLineLogger();
-        private static Mutex Mutex { get; } = new Mutex(initiallyOwned: true, Compute.Sha256Hash(AppName));
+        private static Mutex Mutex { get; set; }
         private static IDisposable DotNetRuntimeStats { get; set; }
+        private static VolatileOverlayConfigurationSource<OptionsOverlay> VolatileOverlayConfigurationSource { get; set; } = new VolatileOverlayConfigurationSource<OptionsOverlay>();
+        private static List<SqliteConnection> VolatileDatabaseKeepaliveConnections { get; } = [];
 
         [Argument('g', "generate-cert", "generate X509 certificate and password for HTTPs")]
         private static bool GenerateCertificate { get; set; }
 
         [Argument('k', "generate-secret", "generate random secret of the specified length")]
         private static int GenerateSecret { get; set; }
+
+        [Argument(default, "generate-openapi", "generate an openapi spec and output to the specified file")]
+        private static string GenerateOpenAPI { get; set; }
 
         [Argument('n', "no-logo", "suppress logo on startup")]
         private static bool NoLogo { get; set; }
@@ -263,6 +310,12 @@ namespace slskd
         /// </summary>
         /// <param name="code">An optional exit code.</param>
         public static void Exit(int code = 1) => Environment.Exit(code);
+
+        /// <summary>
+        ///     Apply an instance of <see cref="OptionsOverlay"/> on top of the existing application configuration.
+        /// </summary>
+        /// <param name="overlay">The overlay containing the property values to be overlaid.</param>
+        public static void ApplyConfigurationOverlay(OptionsOverlay overlay) => VolatileOverlayConfigurationSource.Apply(overlay);
 
         /// <summary>
         ///     Entrypoint.
@@ -335,9 +388,33 @@ namespace slskd
 
             // the application isn't being run in command mode. check the mutex to ensure
             // only one long-running instance.
-            if (!Mutex.WaitOne(millisecondsTimeout: 0, exitContext: false))
+            try
             {
-                Log.Fatal($"An instance of {AppName} is already running");
+                Mutex = new Mutex(
+                    initiallyOwned: true,
+                    name: Compute.Sha256Hash(AppName),
+                    options: new NamedWaitHandleOptions { CurrentUserOnly = false, CurrentSessionOnly = true },
+                    out bool created);
+
+                if (!created)
+                {
+                    Log.Fatal($"An instance of {AppName} is already running");
+                    return;
+                }
+            }
+            catch (IOException ex)
+            {
+                Log.Fatal($"I/O exception attempting to acquire the application singleton mutex; this can happen when running in a restricted environment (such as a read-only filesystem or container). Exception: {ex.Message}");
+                return;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                Log.Fatal($"Unauthorized access attempting to acquire the application singleton mutex; this can happen when running with insuffucent permissions. Exception: {ex.Message}");
+                return;
+            }
+            catch (Exception ex)
+            {
+                Log.Fatal($"Failed to acquire the application singleton mutex: {ex.Message}");
                 return;
             }
 
@@ -385,7 +462,17 @@ namespace slskd
 
                 if (OptionsAtStartup.Debug)
                 {
-                    Log.Information($"Configuration:\n{Configuration.GetDebugView()}");
+                    // redact values for any key matching the name of a property marked [Secret]. keys from YAML may be
+                    // snake or kebab case, so normalize before comparing. this over-redacts, which is fine here
+                    var secretNames = typeof(Options).Assembly.GetTypes()
+                        .Where(t => t == typeof(Options) || (t.FullName?.StartsWith($"{typeof(Options).FullName}+") ?? false))
+                        .SelectMany(t => t.GetProperties())
+                        .Where(p => p.GetCustomAttributes(typeof(SecretAttribute), inherit: false).Length > 0)
+                        .Select(p => p.Name.ToLowerInvariant())
+                        .ToHashSet();
+
+                    Log.Information($"Configuration:\n{Configuration.GetDebugView(context =>
+                        secretNames.Contains(context.Key.Replace("_", string.Empty).Replace("-", string.Empty).ToLowerInvariant()) ? "*****" : context.Value)}");
                 }
 
                 if (!OptionsAtStartup.TryValidate(out var result))
@@ -396,7 +483,7 @@ namespace slskd
             }
             catch (Exception ex)
             {
-                Log.Information($"Invalid configuration: {(!OptionsAtStartup.Debug ? ex : ex.Message)}");
+                Log.Information($"Invalid configuration: {(OptionsAtStartup.Debug ? ex : ex.Message)}");
                 return;
             }
 
@@ -447,7 +534,7 @@ namespace slskd
 
             Log.Information("Storing application data in {DataDirectory}", DataDirectory);
 
-            if (OptionsAtStartup.Logger.Disk)
+            if (!OptionsAtStartup.Logger.NoDisk)
             {
                 Log.Information("Saving application logs to {LogDirectory}", LogDirectory);
             }
@@ -456,7 +543,7 @@ namespace slskd
 
             if (!string.IsNullOrEmpty(OptionsAtStartup.Logger.Loki))
             {
-                Log.Information("Forwarding logs to Grafana Loki instance at {LoggerLokiUrl}", OptionsAtStartup.Logger.Loki);
+                Log.Information("Forwarding logs to Grafana Loki");
             }
 
             // bootstrap the ASP.NET application
@@ -474,19 +561,39 @@ namespace slskd
                     .UseUrls()
                     .UseKestrel(options =>
                     {
-                        Log.Information($"Listening for HTTP requests at http://{IPAddress.Any}:{OptionsAtStartup.Web.Port}/");
-                        options.Listen(IPAddress.Any, OptionsAtStartup.Web.Port);
+                        // configure HTTP, either by listening at any IP or by each of the IPs provided in the
+                        // config (note: they've already been validated at this point!)
+                        if (string.IsNullOrWhiteSpace(OptionsAtStartup.Web.IpAddress))
+                        {
+                            Log.Information("Listening for HTTP requests at http://{IP}:{Port}/", IPAddress.IPv6Any, OptionsAtStartup.Web.Port);
+                            options.Listen(IPAddress.IPv6Any, OptionsAtStartup.Web.Port); // [::]; any IPv4 or IPv6 address
+                        }
+                        else
+                        {
+                            var httpIps = OptionsAtStartup.Web.IpAddress
+                                .Split(',')
+                                .Select(ip => ip.Trim())
+                                .Select(ip => IPAddress.Parse(ip));
 
+                            foreach (var ip in httpIps)
+                            {
+                                Log.Information("Listening for HTTP requests at http://{IP}:{Port}/", ip, OptionsAtStartup.Web.Port);
+                                options.Listen(ip, OptionsAtStartup.Web.Port);
+                            }
+                        }
+
+                        // configure UDS, if supplied
                         if (OptionsAtStartup.Web.Socket != null)
                         {
                             Log.Information($"Listening for HTTP requests on unix domain socket (UDS) {OptionsAtStartup.Web.Socket}");
                             options.ListenUnixSocket(OptionsAtStartup.Web.Socket);
                         }
 
-                        if (!OptionsAtStartup.Web.Https.Disabled)
+                        // configure HTTPS, again listening on any IP or on a list of supplied IPs
+                        // use a local function because Microsoft can't get enough of the obtuse builder pattern
+                        static void ListenHttps(KestrelServerOptions o, IPAddress ip)
                         {
-                            Log.Information($"Listening for HTTPS requests at https://{IPAddress.Any}:{OptionsAtStartup.Web.Https.Port}/");
-                            options.Listen(IPAddress.Any, OptionsAtStartup.Web.Https.Port, listenOptions =>
+                            o.Listen(ip, OptionsAtStartup.Web.Https.Port, listenOptions =>
                             {
                                 var cert = OptionsAtStartup.Web.Https.Certificate;
 
@@ -501,6 +608,28 @@ namespace slskd
                                     listenOptions.UseHttps(X509.Generate(subject: AppName));
                                 }
                             });
+                        }
+
+                        if (!OptionsAtStartup.Web.Https.Disabled)
+                        {
+                            if (string.IsNullOrWhiteSpace(OptionsAtStartup.Web.Https.IpAddress))
+                            {
+                                Log.Information("Listening for HTTPS requests at https://{IP}:{Port}/", IPAddress.IPv6Any, OptionsAtStartup.Web.Https.Port);
+                                ListenHttps(options, IPAddress.IPv6Any);
+                            }
+                            else
+                            {
+                                var httpsIps = OptionsAtStartup.Web.Https.IpAddress
+                                    .Split(',')
+                                    .Select(ip => ip.Trim())
+                                    .Select(ip => IPAddress.Parse(ip));
+
+                                foreach (var ip in httpsIps)
+                                {
+                                    Log.Information("Listening for HTTPS requests at https://{IP}:{Port}/", ip, OptionsAtStartup.Web.Https.Port);
+                                    ListenHttps(options, ip);
+                                }
+                            }
                         }
                     });
 
@@ -522,12 +651,30 @@ namespace slskd
                 //       and are thus never instantiated.  force a reference here so they are created.
                 _ = app.Services.GetService<ScriptService>();
                 _ = app.Services.GetService<WebhookService>();
+                _ = app.Services.GetService<VPNService>();
+                _ = app.Services.GetService<TelemetryService>();
 
                 app.ConfigureAspDotNetPipeline();
 
                 if (OptionsAtStartup.Flags.NoStart)
                 {
                     Log.Information("Quitting because 'no-start' option is enabled");
+                    return;
+                }
+
+                if (!string.IsNullOrWhiteSpace(GenerateOpenAPI))
+                {
+                    var document = app.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("all");
+
+                    var extension = Path.GetExtension(GenerateOpenAPI).ToLowerInvariant();
+                    var spec = extension.Equals(".yaml", StringComparison.OrdinalIgnoreCase) || extension.Equals(".yml", StringComparison.OrdinalIgnoreCase)
+                        ? document.SerializeAsYamlAsync(OpenApiSpecVersion.OpenApi3_0).GetAwaiter().GetResult()
+                        : document.SerializeAsJsonAsync(OpenApiSpecVersion.OpenApi3_0).GetAwaiter().GetResult();
+
+                    IODirectory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(GenerateOpenAPI)));
+                    IOFile.WriteAllText(GenerateOpenAPI, spec);
+
+                    Log.Information($"OpenAPI spec written to {GenerateOpenAPI}");
                     return;
                 }
 
@@ -540,6 +687,15 @@ namespace slskd
             }
             finally
             {
+                try
+                {
+                    Mutex?.Dispose();
+                }
+                catch (Exception)
+                {
+                    // Ignore disposal errors to prevent masking other exceptions
+                }
+
                 Serilog.Log.CloseAndFlush();
             }
         }
@@ -590,12 +746,14 @@ namespace slskd
             // add a partially configured instance of SoulseekClient. the Application instance will
             // complete configuration at startup.
             services.AddSingleton<ISoulseekClient, SoulseekClient>(_ =>
-                new SoulseekClient(options: new SoulseekClientOptions(
-                    maximumConcurrentUploads: OptionsAtStartup.Global.Upload.Slots,
-                    maximumConcurrentDownloads: OptionsAtStartup.Global.Download.Slots,
-                    minimumDiagnosticLevel: OptionsAtStartup.Soulseek.DiagnosticLevel.ToEnum<Soulseek.Diagnostics.DiagnosticLevel>(),
-                    maximumConcurrentSearches: 2,
-                    raiseEventsAsynchronously: true)));
+                new SoulseekClient(
+                    minorVersion: NetworkMinorVersion,
+                    options: new SoulseekClientOptions(
+                        maximumConcurrentUploads: OptionsAtStartup.Transfers.Upload.Slots,
+                        maximumConcurrentDownloads: OptionsAtStartup.Transfers.Download.Slots,
+                        minimumDiagnosticLevel: OptionsAtStartup.Soulseek.DiagnosticLevel.ToEnum<Soulseek.Diagnostics.DiagnosticLevel>(),
+                        maximumConcurrentSearches: 2,
+                        raiseEventsAsynchronously: true)));
 
             // add the core application service to DI as well as a hosted service so that other services can
             // access instance methods
@@ -610,9 +768,11 @@ namespace slskd
             var connectionStringDictionary = new ConnectionStringDictionary(Database.List
                 .Select(database =>
                 {
+                    var pooling = OptionsAtStartup.Flags.NoSqlitePooling ? "False" : "True"; // don't invert and ToString this it is confusing
+
                     var connStr = OptionsAtStartup.Flags.Volatile
-                        ? $"Data Source=file:{database}?mode=memory;Cache=shared;Pooling=True;"
-                        : $"Data Source={Path.Combine(DataDirectory, $"{database}.db")};Cache=shared;Pooling=True;";
+                        ? $"Data Source=file:{database}?mode=memory&cache=shared;Pooling={pooling};"
+                        : $"Data Source={Path.Combine(DataDirectory, $"{database}.db")};Pooling={pooling}";
 
                     return new KeyValuePair<Database, ConnectionString>(database, connStr);
                 })
@@ -637,9 +797,12 @@ namespace slskd
             services.AddSingleton<EventService>();
             services.AddSingleton<EventBus>();
 
-            services.AddSingleton<TelemetryService>();
             services.AddSingleton<PrometheusService>();
+            services.AddSingleton<ReportsService>();
+            services.AddSingleton<MetricsService>();
+            services.AddSingleton<TelemetryService>();
 
+            services.AddSingleton<VPNService>();
             services.AddSingleton<ScriptService>();
             services.AddSingleton<WebhookService>();
 
@@ -658,9 +821,10 @@ namespace slskd
 
             services.AddSingleton<IRoomService, RoomService>();
 
-            services.AddSingleton<ITransferService, TransferService>();
+            services.AddSingleton<TransferService>();
             services.AddSingleton<IDownloadService, DownloadService>();
             services.AddSingleton<IUploadService, UploadService>();
+            services.AddSingleton<IBatchService, BatchService>();
             services.AddSingleton<FileService>();
 
             services.AddSingleton<IRelayService, RelayService>();
@@ -700,25 +864,51 @@ namespace slskd
 
         private static IServiceCollection ConfigureAspDotNetServices(this IServiceCollection services)
         {
-            services.AddCors(options => options.AddPolicy("AllowAll", builder => builder
-                .SetIsOriginAllowed((host) => true)
-                .AllowAnyHeader()
-                .AllowAnyMethod()
-                .AllowCredentials()
-                .WithExposedHeaders("X-URL-Base", "X-Total-Count")));
+            services.AddCors(options => options.AddPolicy(nameof(OptionsAtStartup.Web.Cors), builder =>
+            {
+                var cors = OptionsAtStartup.Web.Cors;
+                var origins = (cors.AllowedOrigins ?? [])
+                    .Where(origin => !string.IsNullOrWhiteSpace(origin))
+                    .Select(origin => origin.Trim().TrimEnd('/'))
+                    .ToArray();
 
-            // note: don't dispose this (or let it be disposed) or some of the stats, like those related
-            // to the thread pool won't work
-            DotNetRuntimeStats = DotNetRuntimeStatsBuilder.Default().StartCollecting();
-            services.AddSystemMetrics();
+                builder
+                    .AllowAnyHeader()
+                    .AllowAnyMethod()
+                    .DisallowCredentials()
+                    .WithExposedHeaders("X-URL-Base", "X-Total-Count");
 
-            services.AddDataProtection()
-                .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(DataDirectory, "misc", ".DataProtection-Keys")));
+                if (origins.Length > 0 && !origins.Contains("*"))
+                {
+                    builder.WithOrigins(origins);
+
+                    if (cors.AllowCredentials)
+                    {
+                        builder.AllowCredentials();
+                    }
+                }
+                else
+                {
+                    builder.SetIsOriginAllowed((origin) => true); // allow any origin
+                }
+            }));
+
+            services.ConfigureTelemetry();
+
+            /*
+                by default, adding authentication of any kind adds data protection, and the default configuration for
+                data protection drops .DataProtection-Keys on the filesystem. we're not using data protection, but this
+                can't be suppressed.
+
+                instead, we must fake the key manager into using a dummy repository to stop it from using the filesystem
+            */
+            services.AddDataProtection();
+            services.Configure<KeyManagementOptions>(options => options.XmlRepository = new DataProtectionKeyRepository());
 
             var jwtSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(OptionsAtStartup.Web.Authentication.Jwt.Key));
 
             services.AddSingleton(jwtSigningKey);
-            services.AddSingleton<ISecurityService, SecurityService>();
+            services.AddSingleton<SecurityService>();
 
             if (!OptionsAtStartup.Web.Authentication.Disabled)
             {
@@ -785,7 +975,7 @@ namespace slskd
                                         try
                                         {
                                             // check to see if the provided value is a valid API key
-                                            var service = services.BuildServiceProvider().GetRequiredService<ISecurityService>();
+                                            var service = context.HttpContext.RequestServices.GetRequiredService<SecurityService>();
                                             var (name, role) = service.AuthenticateWithApiKey(token, callerIpAddress: context.HttpContext.Connection.RemoteIpAddress);
 
                                             // the API key is valid. create a new, short lived jwt for the key name and role
@@ -840,7 +1030,10 @@ namespace slskd
             }
 
             services.AddRouting(options => options.LowercaseUrls = true);
-            services.AddControllers()
+            services.AddControllers(options =>
+            {
+                options.ModelBinderProviders.Insert(0, new UrlEncodingModelBinderProvider());
+            })
                 .ConfigureApiBehaviorOptions(options =>
                 {
                     options.SuppressInferBindingSourcesForParameters = true; // explicit [FromRoute], etc
@@ -879,27 +1072,20 @@ namespace slskd
                     options.SubstituteApiVersionInUrl = true;
                 });
 
-            if (OptionsAtStartup.Feature.Swagger)
+            if (OptionsAtStartup.Feature.OpenApi)
             {
                 services.AddSwaggerGen(options =>
                 {
                     options.DescribeAllParametersInCamelCase();
-                    options.SwaggerDoc("v0", new OpenApiInfo
-                    {
-                        Version = "v0",
-                        Title = AppName,
-                        Description = "A modern client-server application for the Soulseek file sharing network",
-                        Contact = new OpenApiContact
-                        {
-                            Name = "GitHub",
-                            Url = new Uri("https://github.com/slskd/slskd"),
-                        },
-                        License = new OpenApiLicense
-                        {
-                            Name = "AGPL-3.0 license",
-                            Url = new Uri("https://github.com/slskd/slskd/blob/master/LICENSE"),
-                        },
-                    });
+
+                    // avoid conflicts with clashing class names; use the fully qualified name
+                    options.CustomSchemaIds(type => type.FullName.Replace("+", "."));
+
+                    // allow endpoints marked with multiple content types in [Produces] to generate properly
+                    options.OperationFilter<ContentNegotiationOperationFilter>();
+
+                    // the 'all' document includes every endpoint; each versioned document includes only its own
+                    options.DocInclusionPredicate((documentName, description) => documentName == "all" || description.GroupName == documentName);
 
                     if (IOFile.Exists(XmlDocumentationFile))
                     {
@@ -907,9 +1093,42 @@ namespace slskd
                     }
                     else
                     {
-                        Log.Warning($"Unable to find XML documentation in {XmlDocumentationFile}, Swagger will not include metadata");
+                        Log.Warning($"Unable to find XML documentation in {XmlDocumentationFile}, OpenAPI spec will not include metadata");
                     }
                 });
+
+                services.AddOptions<SwaggerGenOptions>()
+                    .Configure<IApiVersionDescriptionProvider>((options, provider) =>
+                    {
+                        var info = new OpenApiInfo
+                        {
+                            Title = AppName,
+                            Description = "A modern client-server application for the Soulseek file sharing network",
+                            Contact = new OpenApiContact
+                            {
+                                Name = "GitHub",
+                                Url = new Uri("https://github.com/slskd/slskd"),
+                            },
+                            License = new OpenApiLicense
+                            {
+                                Name = "AGPL-3.0-only",
+                                Url = new Uri("https://github.com/slskd/slskd/blob/master/LICENSE"),
+                            },
+                        };
+
+                        foreach (var description in provider.ApiVersionDescriptions)
+                        {
+                            options.SwaggerDoc(description.GroupName, new OpenApiInfo(info)
+                            {
+                                Version = description.GroupName,
+                            });
+                        }
+
+                        options.SwaggerDoc("all", new OpenApiInfo(info)
+                        {
+                            Version = string.Join(", ", provider.ApiVersionDescriptions.Select(description => description.GroupName)),
+                        });
+                    });
             }
 
             return services;
@@ -923,7 +1142,7 @@ namespace slskd
                 await context.Response.WriteAsJsonAsync(context.Features.Get<IExceptionHandlerPathFeature>().Error.Message);
             }));
 
-            app.UseCors("AllowAll");
+            app.UseCors(nameof(OptionsAtStartup.Web.Cors));
 
             if (OptionsAtStartup.Web.Https.Force)
             {
@@ -937,12 +1156,17 @@ namespace slskd
             var urlBase = OptionsAtStartup.Web.UrlBase;
             urlBase = urlBase.StartsWith("/") ? urlBase : "/" + urlBase;
 
-            // use urlBase. this effectively just removes urlBase from the path.
-            // inject urlBase into any html files we serve, and rewrite links to ./static or /static to
-            // prepend the url base.
+            // use urlBase. this effectively just removes urlBase from the path before sending it to the next middleware
             app.UsePathBase(urlBase);
+
+            // rewrite relative html links to ./static or ./favicon.ico to absolute links that include urlBase
+            // this is necessary because SPA routers (like React Router) mess with the browser's current address
             app.UseHTMLRewrite("((\\.)?\\/static)", $"{(urlBase == "/" ? string.Empty : urlBase)}/static");
-            app.UseHTMLInjection($"<script>window.urlBase=\"{urlBase}\";window.port={OptionsAtStartup.Web.Port}</script>", excludedRoutes: new[] { "/api", "/swagger" });
+            app.UseHTMLRewrite("((\\.)?\\/favicon\\.ico)", $"{(urlBase == "/" ? string.Empty : urlBase)}/favicon.ico");
+
+            // inject urlBase and port into any html files we serve as a window-scoped javascript variable
+            app.UseHTMLInjection($"<script>window.urlBase=\"{urlBase}\";window.port={OptionsAtStartup.Web.Port}</script>", excludedRoutes: new[] { "/api", "/openapi" });
+
             Log.Information("Using base url {UrlBase}", urlBase);
 
             // serve static content from the configured path
@@ -955,6 +1179,16 @@ namespace slskd
                 RequestPath = string.Empty,
                 EnableDirectoryBrowsing = false,
                 EnableDefaultFiles = true,
+                StaticFileOptions =
+                {
+                    OnPrepareResponse = ctx =>
+                    {
+                        if (ctx.File.Name == "index.html" || ctx.File.Name == "default.html")
+                        {
+                            ctx.Context.Response.GetTypedHeaders().CacheControl = new CacheControlHeaderValue { NoCache = true };
+                        }
+                    },
+                },
             };
 
             if (!OptionsAtStartup.Headless)
@@ -986,6 +1220,7 @@ namespace slskd
                 endpoints.MapHub<LogsHub>("/hub/logs");
                 endpoints.MapHub<SearchHub>("/hub/search");
                 endpoints.MapHub<RelayHub>("/hub/relay");
+                endpoints.MapHub<MetricsHub>("/hub/metrics");
 
                 endpoints.MapControllers();
                 endpoints.MapHealthChecks("/health");
@@ -1011,12 +1246,14 @@ namespace slskd
                         if (!options.Authentication.Disabled)
                         {
                             var auth = context.Request.Headers["Authorization"].FirstOrDefault();
-                            var providedCreds = auth?.Split(' ').Last();
+                            var providedCreds = auth?.Split(' ').Last() ?? string.Empty;
                             var validCreds = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{options.Authentication.Username}:{options.Authentication.Password}"));
 
+                            // use paranoid FixedTimeEquals to protect against time attacks
                             if (string.IsNullOrEmpty(auth) ||
-                                !auth.StartsWith("Basic", StringComparison.InvariantCultureIgnoreCase) ||
-                                !string.Equals(providedCreds, validCreds, StringComparison.InvariantCultureIgnoreCase))
+                                !auth.StartsWith("Basic ", StringComparison.InvariantCultureIgnoreCase) ||
+                                string.IsNullOrEmpty(providedCreds) ||
+                                !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(providedCreds), Encoding.UTF8.GetBytes(validCreds)))
                             {
                                 context.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
                                 return;
@@ -1045,13 +1282,17 @@ namespace slskd
                 await next();
             });
 
-            if (OptionsAtStartup.Feature.Swagger)
+            if (OptionsAtStartup.Feature.OpenApi)
             {
-                app.UseSwagger();
-                app.UseSwaggerUI(options => app.Services.GetRequiredService<IApiVersionDescriptionProvider>().ApiVersionDescriptions.ToList()
-                    .ForEach(description => options.SwaggerEndpoint($"{(urlBase == "/" ? string.Empty : urlBase)}/swagger/{description.GroupName}/swagger.json", description.GroupName)));
+                app.UseSwagger(options => options.RouteTemplate = "openapi/{documentName}/openapi.json");
+                app.UseSwaggerUI(options =>
+                {
+                    options.RoutePrefix = "openapi";
+                    app.Services.GetRequiredService<IApiVersionDescriptionProvider>().ApiVersionDescriptions.ToList()
+                        .ForEach(description => options.SwaggerEndpoint($"{(urlBase == "/" ? string.Empty : urlBase)}/openapi/{description.GroupName}/openapi.json", description.GroupName));
+                });
 
-                Log.Information("Publishing Swagger documentation to {URL}", "/swagger");
+                Log.Information("Publishing OpenAPI documentation to {URL}", "/openapi");
             }
 
             /*
@@ -1082,32 +1323,40 @@ namespace slskd
 
         private static void ConfigureGlobalLogger()
         {
+            var noColor = OptionsAtStartup.Logger.NoColor || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
+
             Serilog.Log.Logger = (OptionsAtStartup.Debug ? new LoggerConfiguration().MinimumLevel.Debug() : new LoggerConfiguration().MinimumLevel.Information())
                 .MinimumLevel.Override("Microsoft", LogEventLevel.Error)
                 .MinimumLevel.Override("System.Net.Http.HttpClient", OptionsAtStartup.Debug ? LogEventLevel.Warning : LogEventLevel.Fatal)
                 .MinimumLevel.Override("slskd.Authentication.PassthroughAuthenticationHandler", LogEventLevel.Warning)
                 .MinimumLevel.Override("slskd.Authentication.ApiKeyAuthenticationHandler", LogEventLevel.Warning)
                 .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", LogEventLevel.Warning) // bump this down to Information to show SQL
+                .Enrich.WithProperty("App", AppName)
                 .Enrich.WithProperty("InstanceName", OptionsAtStartup.InstanceName)
                 .Enrich.WithProperty("InvocationId", InvocationId)
                 .Enrich.WithProperty("ProcessId", ProcessId)
                 .Enrich.FromLogContext()
                 .WriteTo.Console(
-                    theme: (OptionsAtStartup.Logger.NoColor || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"))) ? ConsoleTheme.None : SystemConsoleTheme.Literate,
+                    theme: noColor ? ConsoleTheme.None : SystemConsoleTheme.Literate,
+                    applyThemeToRedirectedOutput: !noColor,
                     outputTemplate: (OptionsAtStartup.Debug ? "[{SourceContext}] " : string.Empty) + "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}")
                 .WriteTo.Async(config =>
                     config.Conditional(
-                        e => OptionsAtStartup.Logger.Disk,
+                        e => !OptionsAtStartup.Logger.NoDisk,
                         config => config.File(
                             Path.Combine(LogDirectory, $"{AppName}-.log"),
-                            outputTemplate: (OptionsAtStartup.Debug ? "[{SourceContext}] " : string.Empty) + "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}",
+                            outputTemplate: (OptionsAtStartup.Debug ? "[{SourceContext}] " : string.Empty) + "[{Timestamp:yyyy-MM-ddTHH:mm:ss.fff} {Level:u3}] {Message:lj}{NewLine}{Exception}",
                             rollingInterval: RollingInterval.Day,
                             retainedFileTimeLimit: TimeSpan.FromDays(OptionsAtStartup.Retention.Logs))))
                 .WriteTo.Conditional(
                     e => !string.IsNullOrEmpty(OptionsAtStartup.Logger.Loki),
-                    config => config.GrafanaLoki(
-                        OptionsAtStartup.Logger.Loki ?? string.Empty,
-                        outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}"))
+                    config =>
+                    {
+                        if (!string.IsNullOrEmpty(OptionsAtStartup.Logger.Loki))
+                        {
+                            config.GrafanaLoki(OptionsAtStartup.Logger.Loki);
+                        }
+                    })
                 .WriteTo.Sink(new DelegatingSink(logEvent =>
                 {
                     string message = default;
@@ -1124,7 +1373,7 @@ namespace slskd
                         var record = new LogRecord()
                         {
                             Timestamp = logEvent.Timestamp.LocalDateTime,
-                            Context = logEvent.Properties["SourceContext"].ToString().TrimStart('"').TrimEnd('"'),
+                            Context = logEvent.Properties.TryGetValue("SourceContext", out var sourceContext) ? sourceContext.ToString().TrimStart('"').TrimEnd('"') : null,
                             SubContext = logEvent.Properties.ContainsKey("SubContext") ? logEvent.Properties["SubContext"].ToString().TrimStart('"').TrimEnd('"') : null,
                             Level = logEvent.Level.ToString(),
                             Message = message.TrimStart('"').TrimEnd('"'),
@@ -1140,12 +1389,15 @@ namespace slskd
                 }))
                 .CreateLogger();
 
-            // // occurs when a faulted task's unobserved exception is about to trigger exception escalation policy, which, by default, would terminate the process.
-            // TaskScheduler.UnobservedTaskException += (sender, e) =>
-            // {
-            //     Serilog.Log.Logger.Error(e.Exception, "Unobserved exception: {Message}", e.Exception.Message);
-            //     e.SetObserved();
-            // };
+            if (OptionsAtStartup.Flags.LogUnobservedExceptions)
+            {
+                // log Exceptions raised on fired-and-forgotten tasks, which adds very little value but might help debug someday
+                TaskScheduler.UnobservedTaskException += (sender, e) =>
+                {
+                    Serilog.Log.Logger.Error(e.Exception, "Unobserved exception: {Message}", e.Exception.Message);
+                    e.SetObserved();
+                };
+            }
 
             AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
             {
@@ -1153,13 +1405,141 @@ namespace slskd
 
                 if (e.IsTerminating)
                 {
-                    Serilog.Log.Logger.Fatal(exception, "Unhandled fatal exception: {Message}", e.IsTerminating);
+                    Serilog.Log.Logger.Fatal(exception, "Unhandled fatal exception: {Message}", exception?.Message);
                 }
                 else
                 {
-                    Serilog.Log.Logger.Error(exception, "Unhandled exception: {Message}", exception.Message);
+                    Serilog.Log.Logger.Error(exception, "Unhandled exception: {Message}", exception?.Message);
                 }
             };
+        }
+
+        private static IServiceCollection ConfigureTelemetry(this IServiceCollection services)
+        {
+            Prometheus.Metrics.SuppressDefaultMetrics(new SuppressDefaultMetricOptions
+            {
+                SuppressDebugMetrics = true, // prometheus_net_metric_families/instances/timeseries
+                SuppressProcessMetrics = false, // dotnet_collection_count_total, dotnet_total_memory_bytes, process_*
+                SuppressMeters = true, // system_
+                SuppressEventCounters = true, // more system_
+            });
+
+            Regex[] sources =
+            [
+                new Regex("^System.*", RegexOptions.Compiled),
+                new Regex("^Microsoft-Windows-DotNETRuntime", RegexOptions.Compiled),
+                new Regex("^Microsoft-Diagnostics-DiagnosticSource", RegexOptions.Compiled),
+                new Regex("^Private.InternalDiagnostics.System.Net.Sockets$", RegexOptions.Compiled),
+            ];
+
+            /*
+                Meter bridge - uses new .NET Meters
+
+                included:
+
+                System.Runtime
+
+                excluded:
+
+                Microsoft.AspNetCore.MemoryPool
+                Microsoft.AspNetCore.Server.Kestrel
+                Microsoft.AspNetCore.Http.Connections
+                Microsoft.AspNetCore.Hosting
+                Microsoft.AspNetCore.Routing
+                Microsoft.AspNetCore.Diagnostics
+                Microsoft.AspNetCore.Authentication
+                Microsoft.EntityFrameworkCore
+                Private.InternalDiagnostics.System.Net.Quic.MsQuic
+            */
+            Prometheus.Metrics.ConfigureMeterAdapter(options =>
+            {
+                options.InstrumentFilterPredicate = instrument => sources.Any(s => instrument?.Meter?.Name is string name && s.IsMatch(name));
+            });
+
+            /*
+                EventCounter bridge - uses 'legacy' EventSource counters
+
+                included:
+
+                System.Runtime
+                System.Data.DataCommonEventSource
+                System.Transactions.TransactionsEventSource
+                System.Diagnostics.Metrics
+                System.Buffers.ArrayPoolEventSource
+                System.Diagnostics.Eventing.FrameworkEventSource
+                System.Threading.Tasks.TplEventSource
+                System.Collections.Concurrent.ConcurrentCollectionsEventSource
+                System.Net.Sockets
+                Private.InternalDiagnostics.System.Net.Sockets
+
+                excluded:
+
+                Microsoft.AspNetCore.Hosting
+                Microsoft-AspNetCore-Server-Kestrel
+                Microsoft-Windows-DotNETRuntime
+                Microsoft-Diagnostics-DiagnosticSource
+                Microsoft-Extensions-Logging
+                Microsoft-Extensions-DependencyInjection
+                Microsoft.EntityFrameworkCore
+                Private.InternalDiagnostics.System.Net.Quic
+            */
+            Prometheus.Metrics.ConfigureEventCounterAdapter(options =>
+            {
+                options.EventSourceFilterPredicate = name => sources.Any(s => name is string n && s.IsMatch(n));
+            });
+
+            /*
+                https://github.com/djluck/prometheus-net.DotNetRuntime
+
+                this package overlaps nearly completely with the built in stats, but it offers a slightly different
+                calculation for memory, and a thread pool throughput stat that's fairly important to me.
+
+                this has been enabled for many years and it should be included because it may break people's stuff.
+                i may make it optional in the future. it honestly might make more sense to disable the meters above
+                and keep this.
+
+                included:
+
+                dotnet_build_info
+                dotnet_collection
+                dotnet_contention
+                dotnet_exceptions
+                dotnet_jit
+                dotnet_gc
+                dotnet_sockets
+                dotnet_threadpool
+            */
+            DotNetRuntimeStats = DotNetRuntimeStatsBuilder
+                .Customize()
+                .WithGcStats()
+                .WithThreadPoolStats()
+                .WithContentionStats()
+                .WithJitStats()
+                .WithExceptionStats()
+                .WithSocketStats()
+                .StartCollecting();
+
+            /*
+                https://github.com/Daniel15/prometheus-net.SystemMetrics
+
+                this package adds information about the host machine slskd is running on, including CPU, RAM, disks,
+                and network interfaces.
+
+                included:
+
+                node_filesystem_avail/size
+                node_network_receive_
+                node_network_transmit_
+                node_cpu_seconds_total (detailed user/syste/irq/idle for ALL cores)
+                node_memory_
+            */
+            services.AddSystemMetrics(registerDefaultCollectors: true);
+
+            // exclude tmpfs/overlay noise in containers
+            services.Configure<DiskCollectorConfig>(cfg =>
+                cfg.DriveTypes = new HashSet<DriveType> { DriveType.Fixed });
+
+            return services;
         }
 
         private static IConfigurationBuilder AddConfigurationProviders(this IConfigurationBuilder builder, string environmentVariablePrefix, string configurationFile, bool reloadOnChange)
@@ -1193,7 +1573,8 @@ namespace slskd
                 .AddCommandLine(
                     targetType: typeof(Options),
                     multiValuedArguments,
-                    commandLine: Environment.CommandLine);
+                    commandLine: Environment.CommandLine)
+                .Add(VolatileOverlayConfigurationSource); // this must come last in order to supersede all other sources
         }
 
         private static IServiceCollection AddDbContext<T>(this IServiceCollection services, string connectionString)
@@ -1206,17 +1587,71 @@ namespace slskd
                 services.AddDbContextFactory<T>(options =>
                 {
                     options.UseSqlite(connectionString);
+                    options.AddInterceptors(new SqliteConnectionOpenedInterceptor());
 
-                    if (OptionsAtStartup.Debug && OptionsAtStartup.Flags.LogSQL)
+                    if (OptionsAtStartup.Flags.LogSQL)
                     {
-                        options.LogTo(Log.Debug, LogLevel.Information);
+                        options
+                            .EnableSensitiveDataLogging()
+                            .EnableDetailedErrors()
+                            .LogTo(OptionsAtStartup.Debug ? Log.Debug : Log.Information, LogLevel.Information);
                     }
                 });
 
+                // in-memory databases are destroyed when the last connection to them closes. hold one open for the
+                // lifetime of the application so the data (and schema) survive between operations. this must be
+                // opened before EnsureCreated(), otherwise the schema is created in a database that is destroyed
+                // as soon as EnsureCreated() closes its connection
+                if (OptionsAtStartup.Flags.Volatile)
+                {
+                    var keepalive = new SqliteConnection(connectionString);
+                    keepalive.Open();
+                    VolatileDatabaseKeepaliveConnections.Add(keepalive);
+                }
+
+                /*
+                    instantiate the DbContext and make sure it is created
+                */
                 using var ctx = services
                     .BuildServiceProvider()
                     .GetRequiredService<IDbContextFactory<T>>()
                     .CreateDbContext();
+
+                Log.Debug("Ensuring {Contex} is created", typeof(T).Name);
+                ctx.Database.EnsureCreated();
+
+                /*
+                    set (and validate) our desired PRAGMAs
+
+                    synchronous mode is also set upon every connection via SqliteConnectionOpenedInterceptor.
+                */
+                ctx.Database.OpenConnection();
+                var conn = ctx.Database.GetDbConnection();
+
+                Log.Debug("Setting PRAGMAs for {Contex}", typeof(T).Name);
+                using var initCommand = conn.CreateCommand();
+                initCommand.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=1; PRAGMA optimize;";
+                initCommand.ExecuteNonQuery();
+
+                using var journalCmd = conn.CreateCommand();
+                journalCmd.CommandText = "PRAGMA journal_mode;";
+                var journalMode = journalCmd.ExecuteScalar()?.ToString();
+
+                if (!journalMode.Equals("WAL", StringComparison.OrdinalIgnoreCase))
+                {
+                    Log.Warning("Failed to set database {Type} journal_mode PRAGMA to WAL; performance may be reduced", typeof(T).Name);
+                }
+
+                using var syncCmd = conn.CreateCommand();
+                syncCmd.CommandText = "PRAGMA synchronous;";
+                var sync = syncCmd.ExecuteScalar()?.ToString();
+
+                if (!sync.Equals("1", StringComparison.OrdinalIgnoreCase))
+                {
+                    Log.Warning("Failed to set database {Type} synchronous PRAGMA to 1; performance may be reduced", typeof(T).Name);
+                }
+
+                Log.Debug("PRAGMAs for {Context}: journal_mode={JournalMode}, synchronous={Synchronous}", typeof(T).Name, journalMode, sync);
 
                 return services;
             }
@@ -1364,7 +1799,7 @@ namespace slskd
             }
         }
 
-        private static void PrintLogo(string version)
+        private static void PrintLogoOld(string version)
         {
             try
             {
@@ -1392,7 +1827,7 @@ namespace slskd
 
                 var banner = @$"
 {logo}
-╒════════════════════════════════════════════════════════╕
+┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┑
 │           GNU AFFERO GENERAL PUBLIC LICENSE            │
 │                   https://slskd.org                    │
 │                                                        │
@@ -1409,6 +1844,70 @@ namespace slskd
                 }
 
                 banner += "\n└────────────────────────────────────────────────────────┘";
+
+                Console.WriteLine(banner);
+            }
+            catch
+            {
+                // noop. console may not be available in all cases.
+            }
+        }
+
+        private static void PrintLogo(string version)
+        {
+            try
+            {
+                var padding = 56 - version.Length;
+                var paddingLeft = padding / 2;
+                var paddingRight = paddingLeft + (padding % 2);
+
+                var centeredVersion = new string(' ', paddingLeft) + version + new string(' ', paddingRight);
+
+                var logos = new[]
+                {
+                    $@"
+          ▄▄▄▄         ▄▄▄▄       ▄▄▄▄
+  ▄▄▄▄▄▄▄ █  █ ▄▄▄▄▄▄▄ █  █▄▄▄ ▄▄▄█  █
+  █__ --█ █  █ █__ --█ █    ◄█ █  -  █
+  █▄▄▄▄▄█ █▄▄█ █▄▄▄▄▄█ █▄▄█▄▄█ █▄▄▄▄▄█",
+                    @$"
+        ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+  ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+  █__ --█  █__ --█    ◄█  -  █
+  █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█",
+                };
+
+                var logo = logos[new System.Random().Next(0, logos.Length)];
+
+                var banner = @$"
+{logo}
+┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+│ This program is free software: you can redistribute it and/or modify
+│ it under the terms of the GNU Affero General Public License as published
+│ by the Free Software Foundation, version 3.
+│                                     └─▸ SPDX: AGPL-3.0-only
+│
+│ This program is distributed with Additional Terms pursuant to Section 7
+│ of the AGPLv3.  See the LICENSE file in the root directory of this
+│ project for the complete terms and conditions.
+│
+│ 🌐 https://slskd.org
+│ 🐱 https://github.com/slskd/slskd
+│
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+│ {version}";
+
+                if (IsDevelopment)
+                {
+                    banner += "\n│ └─▸ ⚠️ DEVELOPMENT";
+                }
+
+                if (IsCanary)
+                {
+                    banner += "\n│ └─▸ 🧪 CANARY";
+                }
+
+                banner += "\n╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈";
 
                 Console.WriteLine(banner);
             }

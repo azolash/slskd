@@ -1,27 +1,42 @@
-﻿// <copyright file="FilesController.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="FilesController.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
 
 namespace slskd.Files.API
 {
+    using System;
     using System.ComponentModel.DataAnnotations;
     using System.IO;
-    using System.Security;
     using System.Threading.Tasks;
     using Asp.Versioning;
     using Microsoft.AspNetCore.Authorization;
@@ -80,7 +95,7 @@ namespace slskd.Files.API
         [ProducesResponseType(401)]
         [ProducesResponseType(403)]
         [ProducesResponseType(404)]
-        public Task<IActionResult> GetDownloadSubdirectoryContentsAsync([FromRoute] string base64SubdirectoryName, [FromQuery] bool recursive = false)
+        public Task<IActionResult> GetDownloadSubdirectoryContentsAsync([FromRoute, UrlEncoded] string base64SubdirectoryName, [FromQuery] bool recursive = false)
             => ListDirectoryAsync(rootDirectory: OptionsSnapshot.Value.Directories.Downloads, base64SubdirectoryName, recursive);
 
         /// <summary>
@@ -93,9 +108,9 @@ namespace slskd.Files.API
         /// <response code="403">Access to the specified subdirectory was denied.</response>
         /// <response code="404">The specified subdirectory does not exist.</response>
         [HttpDelete("downloads/directories/{base64SubdirectoryName}")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
         [ProducesResponseType(204)]
-        public Task<IActionResult> DeleteDownloadSubdirectoryAsync([FromRoute] string base64SubdirectoryName)
+        public Task<IActionResult> DeleteDownloadSubdirectoryAsync([FromRoute, UrlEncoded] string base64SubdirectoryName)
             => DeleteSubdirectoryAsync(rootDirectory: OptionsSnapshot.Value.Directories.Downloads, base64SubdirectoryName);
 
         /// <summary>
@@ -108,9 +123,9 @@ namespace slskd.Files.API
         /// <response code="403">Access to the specified subdirectory was denied.</response>
         /// <response code="404">The specified subdirectory does not exist.</response>
         [HttpDelete("downloads/files/{base64FileName}")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
         [ProducesResponseType(204)]
-        public Task<IActionResult> DeleteDownloadFileAsync([FromRoute] string base64FileName)
+        public Task<IActionResult> DeleteDownloadFileAsync([FromRoute, UrlEncoded] string base64FileName)
             => DeleteFileAsync(rootDirectory: OptionsSnapshot.Value.Directories.Downloads, base64FileName);
 
         /// <summary>
@@ -139,7 +154,7 @@ namespace slskd.Files.API
         [HttpGet("incomplete/directories/{base64SubdirectoryName}")]
         [Authorize(Policy = AuthPolicy.Any)]
         [ProducesResponseType(typeof(FilesystemDirectory), 200)]
-        public Task<IActionResult> GetIncompleteSubdirectoryContentsAsync([FromRoute, Required] string base64SubdirectoryName, [FromQuery] bool recursive = false)
+        public Task<IActionResult> GetIncompleteSubdirectoryContentsAsync([FromRoute, UrlEncoded, Required] string base64SubdirectoryName, [FromQuery] bool recursive = false)
             => ListDirectoryAsync(rootDirectory: OptionsSnapshot.Value.Directories.Incomplete, base64SubdirectoryName, recursive);
 
         /// <summary>
@@ -152,9 +167,9 @@ namespace slskd.Files.API
         /// <response code="403">Access to the specified subdirectory was denied.</response>
         /// <response code="404">The specified subdirectory does not exist.</response>
         [HttpDelete("incomplete/directories/{base64SubdirectoryName}")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
         [ProducesResponseType(204)]
-        public Task<IActionResult> DeleteIncompleteSubdirectoryAsync([FromRoute] string base64SubdirectoryName)
+        public Task<IActionResult> DeleteIncompleteSubdirectoryAsync([FromRoute, UrlEncoded] string base64SubdirectoryName)
             => DeleteSubdirectoryAsync(rootDirectory: OptionsSnapshot.Value.Directories.Incomplete, base64SubdirectoryName);
 
         /// <summary>
@@ -167,9 +182,9 @@ namespace slskd.Files.API
         /// <response code="403">Access to the specified subdirectory was denied.</response>
         /// <response code="404">The specified subdirectory does not exist.</response>
         [HttpDelete("incomplete/files/{base64FileName}")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
         [ProducesResponseType(204)]
-        public Task<IActionResult> DeleteIncompleteFileAsync([FromRoute] string base64FileName)
+        public Task<IActionResult> DeleteIncompleteFileAsync([FromRoute, UrlEncoded] string base64FileName)
             => DeleteFileAsync(rootDirectory: OptionsSnapshot.Value.Directories.Incomplete, base64FileName);
 
         private async Task<IActionResult> ListDirectoryAsync(string rootDirectory, string base64SubdirectoryName = null, bool recursive = false)
@@ -177,7 +192,13 @@ namespace slskd.Files.API
             var requestedDir = (base64SubdirectoryName ?? string.Empty)
                 .FromBase64()
                 .Replace('\\', Path.DirectorySeparatorChar)
-                .Replace('/', Path.DirectorySeparatorChar);
+                .Replace('/', Path.DirectorySeparatorChar)
+                .TrimStart(Path.DirectorySeparatorChar);
+
+            if (!FileSafety.IsPathRelative(requestedDir))
+            {
+                return BadRequest("Path must be relative");
+            }
 
             requestedDir = Path.GetFullPath(Path.Combine(rootDirectory, requestedDir));
 
@@ -185,7 +206,7 @@ namespace slskd.Files.API
 
             try
             {
-                var response = await Files.ListContentsAsync(
+                var response = await Files.ListDirectoryContentsAsync(
                     directory: requestedDir,
                     enumerationOptions: new EnumerationOptions
                     {
@@ -195,10 +216,15 @@ namespace slskd.Files.API
 
                 return Ok(response);
             }
-            catch (SecurityException)
+            catch (UnauthorizedException)
             {
                 Log.Warning("Directory listing of '{Directory}' forbidden", requestedDir);
                 return Forbid();
+            }
+            catch (ArgumentException ex)
+            {
+                Log.Warning("Bad request: {Message}", ex.Message);
+                return BadRequest(ex.Message);
             }
             catch (NotFoundException)
             {
@@ -220,6 +246,11 @@ namespace slskd.Files.API
                 .Replace('/', Path.DirectorySeparatorChar)
                 .TrimStart(Path.DirectorySeparatorChar);
 
+            if (!FileSafety.IsPathRelative(requestedDir))
+            {
+                return BadRequest("Path must be relative");
+            }
+
             requestedDir = Path.GetFullPath(Path.Combine(rootDirectory, requestedDir));
 
             Log.Information("Deleting directory '{Directory}'", requestedDir);
@@ -232,10 +263,15 @@ namespace slskd.Files.API
                     success => NoContent(),
                     failure => throw failure);
             }
-            catch (SecurityException)
+            catch (UnauthorizedException)
             {
                 Log.Warning("Directory deletion of '{Directory}' forbidden", requestedDir);
                 return Forbid();
+            }
+            catch (ArgumentException ex)
+            {
+                Log.Warning("Bad request: {Message}", ex.Message);
+                return BadRequest(ex.Message);
             }
             catch (NotFoundException)
             {
@@ -257,6 +293,11 @@ namespace slskd.Files.API
                 .Replace('/', Path.DirectorySeparatorChar)
                 .TrimStart(Path.DirectorySeparatorChar);
 
+            if (!FileSafety.IsPathRelative(requestedFilename))
+            {
+                return BadRequest("Path must be relative");
+            }
+
             requestedFilename = Path.GetFullPath(Path.Combine(rootDirectory, requestedFilename));
 
             Log.Information("Deleting file '{File}'", requestedFilename);
@@ -269,10 +310,15 @@ namespace slskd.Files.API
                     success => NoContent(),
                     failure => throw failure);
             }
-            catch (SecurityException)
+            catch (UnauthorizedException)
             {
                 Log.Warning("File deletion of '{File}' forbidden", requestedFilename);
                 return Forbid();
+            }
+            catch (ArgumentException ex)
+            {
+                Log.Warning("Bad request: {Message}", ex.Message);
+                return BadRequest(ex.Message);
             }
             catch (NotFoundException)
             {

@@ -62,6 +62,8 @@ New features are added all the time!
 
 ### With Docker
 
+Choose Docker's built-in method of specifying a user for the container:
+
 ```shell
 docker run -d \
   -p 5030:5030 \
@@ -70,14 +72,49 @@ docker run -d \
   -e SLSKD_REMOTE_CONFIGURATION=true \
   -v <path/to/application/data>:/app \
   --name slskd \
+  --user 1000:1000 \
+  slskd/slskd:latest
+```
+
+Or use the Linuxserver/*arr `PUID`/`PGID` method:
+
+```shell
+docker run -d \
+  -p 5030:5030 \
+  -p 5031:5031 \
+  -p 50300:50300 \
+  -e PUID=1000 \
+  -e PGID=1000 \
+  -e SLSKD_REMOTE_CONFIGURATION=true \
+  -v <path/to/application/data>:/app \
+  --name slskd \
   slskd/slskd:latest
 ```
 
 ### With Docker-Compose
 
+Choose Docker's built-in method of specifying a user for the container:
+
+```yaml
+services:
+  slskd:
+    image: slskd/slskd
+    container_name: slskd
+    user: "1000:1000"
+    ports:
+      - "5030:5030"
+      - "5031:5031"
+      - "50300:50300"
+    environment:
+      - SLSKD_REMOTE_CONFIGURATION=true
+    volumes:
+      - <path/to/application/data>:/app
+    restart: always
 ```
----
-version: "2"
+
+Or use the Linuxserver/*arr `PUID`/`PGID` method:
+
+```yaml
 services:
   slskd:
     image: slskd/slskd
@@ -87,6 +124,8 @@ services:
       - "5031:5031"
       - "50300:50300"
     environment:
+      - PUID=1000
+      - PGID=1000
       - SLSKD_REMOTE_CONFIGURATION=true
     volumes:
       - <path/to/application/data>:/app
@@ -114,3 +153,6 @@ An application directory will be created in either `~/.local/share/slskd` (on Li
 Once running, log in to the web UI using the default username `slskd` and password `slskd` to complete the configuration.
 
 Detailed documentation for configuration options can be found [here](https://github.com/slskd/slskd/blob/master/docs/config.md), and an example of the YAML configuration file can be reviewed [here](https://github.com/slskd/slskd/blob/master/config/slskd.example.yml).
+
+## Reverse Proxy
+SLSKD may require extra configuration when running it behind a reverse proxy. Refer [here](https://github.com/slskd/slskd/blob/master/docs/reverse_proxy.md) for a short guide.

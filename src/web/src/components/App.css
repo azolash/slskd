@@ -33,6 +33,7 @@
     --smui-button-text-color: var(--smui-site-body-text-color);
     --smui-button-border: 1px solid var(--slskd-tertiary-border-color);
     --smui-button-hover-background-color: var(--slskd-hover-background);
+    --smui-button-down-background-color: #282e33;
 
     /* element/input */
     --smui-input-background: var(--slskd-color-inset);
@@ -45,6 +46,9 @@
     /* collections/menu */
     --smui-menu-inverted-background: var(--slskd-secondary-background);
     --smui-menu-active-item-text-color: var(--smui-site-body-text-color);
+    --smui-menu-bar-background: var(--slskd-tertiary-background);
+    --smui-menu-hover-item-background: var(--slskd-subtle-background);
+    --smui-menu-active-item-background: var(--slskd-hover-background);
 
     /* element/segment */
     --smui-segment-background: var(--slskd-primary-background);
@@ -85,6 +89,14 @@
     --smui-modal-color: var(--smui-site-body-text-color);
     --smui-modal-border: 1px solid var(--slskd-tertiary-border-color);
 
+    /* collections/message */
+    --smui-message-warning-background-color: var(--smui-table-row-warning-background-color);
+    --smui-message-warning-border-color: var(--smui-table-row-warning-border-color);
+    --smui-message-warning-color: #e3b341;
+    --smui-message-negative-background-color: var(--smui-table-row-negative-background-color);
+    --smui-message-negative-border-color: var(--smui-table-row-negative-border-color);
+    --smui-message-negative-color: #ff7b72;
+
     /* views/item */
     --smui-item-meta-color: var(--slskd-color-subtle);
     --smui-item-description-color: var(--slskd-color);
@@ -94,6 +106,22 @@
     --smui-menu-item-color: var(--slskd-color);
     --smui-menu-hovered-item-background: var(--slskd-emphasis-background);
     --smui-menu-hovered-item-color: var(--slskd-color);
+
+    /* modules/popup */
+    --smui-popup-background: var(--slskd-overlay-background);
+    --smui-popup-color: var(--smui-site-body-text-color);
+    --smui-popup-border-color: var(--slskd-tertiary-border-color);
+
+    /* react-toastify */
+    --toastify-color-dark: var(--slskd-overlay-background);
+    --toastify-text-color-dark: var(--slskd-color);
+
+    /* modules/dimmer */
+    --smui-dimmer-inverted-background: rgba(13, 17, 22, 0.85);
+
+    /* elements/loader */
+    --smui-loader-text-color: var(--slskd-color);
+    --smui-loader-fill-color: var(--slskd-tertiary-border-color);
 
 }
 
@@ -123,6 +151,13 @@ body {
 .pushable > .pusher.app-content {
     min-height: calc(100% - 71px);
     background: var(--background-color);
+    display: flex;
+    flex-direction: column;
+}
+
+.app-content-body {
+    flex: 1;
+    padding-bottom: 40px; /* footer */
 }
 
 .navigation {
@@ -264,4 +299,50 @@ body {
 
 .message {
     padding: 8px 12px 8px 12px !important;
+}
+
+.footer.ui.menu {
+    position: fixed !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    z-index: 1000 !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+}
+
+.footer-logo {
+    height: 18px;
+    width: 18px !important;
+    vertical-align: middle;
+}
+
+.footer-version {
+    margin-left: 6px;
+    font-family: monospace;
+    font-size: 14px;
+    opacity: 0.7;
+    margin-top: 1px;
+}
+
+.footer-license {
+    margin-left: 6px;
+    font-family: monospace;
+    font-size: 14px;
+    opacity: 0.5;
+    margin-top: 1px;
+}
+
+.footer-stat-detail {
+    margin-left: 6px;
+    font-size: 14px;
+    opacity: 0.7;
+}
+
+.footer-download,
+.footer-upload {
+    white-space: pre;
+    font-family: monospace;
+    font-size: 14px;
+    margin-top: 1px;
 }

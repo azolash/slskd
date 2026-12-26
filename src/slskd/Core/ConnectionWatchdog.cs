@@ -1,18 +1,33 @@
-﻿// <copyright file="ConnectionWatchdog.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="ConnectionWatchdog.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -23,6 +38,7 @@ namespace slskd
     using System.Threading;
     using System.Threading.Tasks;
     using Serilog;
+    using slskd.Integrations.VPN;
     using Soulseek;
 
     /// <summary>
@@ -41,15 +57,21 @@ namespace slskd
         ///     Initializes a new instance of the <see cref="ConnectionWatchdog"/> class.
         /// </summary>
         /// <param name="soulseekClient"></param>
+        /// <param name="vpnService"></param>
         /// <param name="optionsMonitor"></param>
+        /// <param name="optionsAtStartup"></param>
         /// <param name="applicationState"></param>
         public ConnectionWatchdog(
             ISoulseekClient soulseekClient,
+            VPNService vpnService,
             IOptionsMonitor<Options> optionsMonitor,
+            OptionsAtStartup optionsAtStartup,
             IManagedState<State> applicationState)
         {
             Client = soulseekClient;
+            VPN = vpnService;
             OptionsMonitor = optionsMonitor;
+            OptionsAtStartup = optionsAtStartup;
             ApplicationState = applicationState;
 
             WatchdogTimer = new System.Timers.Timer()
@@ -76,10 +98,17 @@ namespace slskd
         /// </summary>
         public bool IsAttemptingConnection => SyncRoot.CurrentCount == 0;
 
+        /// <summary>
+        ///     Gets a value indicating whether the watchdog is waiting for the VPN client to connect.
+        /// </summary>
+        public bool IsAwaitingVpn { get; private set; }
+
         private ISoulseekClient Client { get; }
+        private VPNService VPN { get; }
         private bool Disposed { get; set; }
         private ILogger Log { get; } = Serilog.Log.ForContext<Application>();
         private IOptionsMonitor<Options> OptionsMonitor { get; set; }
+        private OptionsAtStartup OptionsAtStartup { get; set; }
         private IManagedState<State> ApplicationState { get; }
         private SemaphoreSlim SyncRoot { get; } = new SemaphoreSlim(1, 1);
         private object StateLock { get; } = new object();
@@ -101,6 +130,11 @@ namespace slskd
         /// <remarks>This should be called at application startup.</remarks>
         public virtual void Start()
         {
+            if (OptionsAtStartup.Integrations.Vpn.Enabled)
+            {
+                VPN.StartPolling();
+            }
+
             WatchdogTimer.Enabled = true;
             UpdateApplicationState();
 
@@ -184,6 +218,7 @@ namespace slskd
                     {
                         IsEnabled = IsEnabled,
                         IsAttemptingConnection = IsAttemptingConnection,
+                        IsAwaitingVpn = IsAwaitingVpn,
                         NextAttemptAt = IsAttemptingConnection ? nextAttemptAt ?? state.ConnectionWatchdog.NextAttemptAt : null, // only null this if we're not attempting, otherwise it sticks
                     },
                 });
@@ -209,8 +244,6 @@ namespace slskd
             {
                 try
                 {
-                    Log.Debug("AttemptConnection initiated by {Source}", source);
-
                     /*
                         go until we connect and break, or something stops the watchdog. why don't we just use the timer here?
                         good question. we could, but a loop gives us more control and precision.  at the expensive of needing to
@@ -232,12 +265,21 @@ namespace slskd
                             return;
                         }
 
+                        if (OptionsAtStartup.Integrations.Vpn.Enabled && !VPN.IsReady)
+                        {
+                            IsAwaitingVpn = true;
+                            return;
+                        }
+
+                        IsAwaitingVpn = false;
+
                         CancellationTokenSource = new CancellationTokenSource();
 
                         if (attempts > 0)
                         {
                             var (delay, jitter) = Compute.ExponentialBackoffDelay(
                                 iteration: attempts,
+                                baseDelayInMilliseconds: 1000,
                                 maxDelayInMilliseconds: ReconnectMaxDelayMilliseconds);
 
                             var approximateDelay = (int)Math.Ceiling((double)(delay + jitter) / 1000);

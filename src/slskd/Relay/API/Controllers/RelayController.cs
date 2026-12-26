@@ -1,18 +1,33 @@
-﻿// <copyright file="RelayController.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="RelayController.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -134,6 +149,14 @@ namespace slskd.Relay
                 return BadRequest();
             }
 
+            // check the path; the caller has a valid API key but we haven't validated the credential yet, so this is worth
+            // doing here instead of relying on the CombineSafely() backstop
+            if (FileSafety.ContainsTraversalSegments(filename))
+            {
+                Log.Warning("Suspicious attempt to download a file containing unsafe path segments (one or more of path traversal characters '.' and '..'). Requested file: {filename}", filename);
+                return BadRequest();
+            }
+
             Log.Information("Handling file download of {Filename} ({Token}) from a caller claiming to be agent {Agent}", filename, token, agentName);
 
             // note: the token remains valid after the validation attempt, unlike most other endpoints.
@@ -144,7 +167,12 @@ namespace slskd.Relay
                 return Unauthorized();
             }
 
-            var sourceFile = Path.Combine(OptionsMonitor.CurrentValue.Directories.Downloads, filename);
+            // if we get this far, the caller has supplied a valid credential and filename, meaning the request
+            // to download is being made in response to the controller signaling the agent that a download had completed.
+            // it's not possible for the client to download arbitrary files; credentials are computed from a token, and
+            // this token is cached in the controller, so only file downloads that the controller solicited are possible
+            // still, for the abundance of caution, use the CombineSafely method in case the filename has traversal segments
+            var sourceFile = FileSafety.CombineSafely(OptionsMonitor.CurrentValue.Directories.Downloads, filename);
 
             Log.Information("Agent {Agent} authenticated for token {Token}. Sending file {Filename}", agentName, guid, filename);
 
@@ -208,6 +236,14 @@ namespace slskd.Relay
                     if (string.IsNullOrEmpty(filename))
                     {
                         throw new ArgumentException("Upload filename is null or empty");
+                    }
+
+                    // use an abundance of caution; the caller has a valid API key but we haven't validated the credential yet
+                    // this is a really unlikely attack vector and it wouldn't do anything, but we're taking a hard stance on input validation
+                    if (FileSafety.ContainsTraversalSegments(filename))
+                    {
+                        Log.Warning("Suspicious attempt to upload a file containing unsafe path segments (one or more of path traversal characters '.' and '..'). Requested file: {filename}", filename);
+                        return BadRequest();
                     }
 
                     if (stream == null || !stream.CanRead)
@@ -286,6 +322,12 @@ namespace slskd.Relay
                 return Unauthorized();
             }
 
+            if (!Relay.TryValidateShareUploadCredential(token: guid, agentName, credential))
+            {
+                Log.Warning("Failed to authenticate share upload from caller claiming to be agent {Agent} using token {Token}", agentName, guid);
+                return Unauthorized();
+            }
+
             IEnumerable<Share> shares;
             IFormFile database;
 
@@ -302,14 +344,8 @@ namespace slskd.Relay
 
             Log.Information("Handling share upload ({Token}) from a caller claiming to be agent {Agent}", token, agentName);
 
-            if (!Relay.TryValidateShareUploadCredential(token: guid, agentName, credential))
-            {
-                Log.Warning("Failed to authenticate share upload from caller claiming to be agent {Agent} using token {Token}", agentName, guid);
-                return Unauthorized();
-            }
-
-            Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Program.AppName));
-            var temp = Path.Combine(Path.GetTempPath(), Program.AppName, $"share_{agentName}_{Path.GetRandomFileName()}.db");
+            Directory.CreateDirectory(FileSafety.CombineSafely(Path.GetTempPath(), Program.AppName));
+            var temp = FileSafety.CombineSafely(Path.GetTempPath(), Program.AppName, $"share_{FileSafety.SanitizeFilename(agentName)}_{Path.GetRandomFileName()}.db");
 
             try
             {
@@ -318,14 +354,16 @@ namespace slskd.Relay
                 var sw = new Stopwatch();
                 sw.Start();
 
-                using var outputStream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write);
-                using var inputStream = database.OpenReadStream();
-
-                await inputStream.CopyToAsync(outputStream);
+                // the streams must be closed (and the output flushed) before the file is handed off to be opened as a database
+                using (var outputStream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                using (var inputStream = database.OpenReadStream())
+                {
+                    await inputStream.CopyToAsync(outputStream);
+                }
 
                 sw.Stop();
 
-                Log.Information("Download of shares from {Agent} ({Token}) complete ({Size} in {Duration}ms)", agentName, guid, ((double)inputStream.Length).SizeSuffix(), sw.ElapsedMilliseconds);
+                Log.Information("Download of shares from {Agent} ({Token}) complete ({Size} in {Duration}ms)", agentName, guid, ((double)database.Length).SizeSuffix(), sw.ElapsedMilliseconds);
 
                 await Relay.HandleShareUploadAsync(agentName, id: guid, shares, temp);
 

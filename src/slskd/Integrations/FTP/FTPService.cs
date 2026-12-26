@@ -1,18 +1,33 @@
-﻿// <copyright file="FTPService.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="FTPService.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -26,7 +41,7 @@ namespace slskd.Integrations.FTP
     using FluentFTP;
     using FluentFTP.Exceptions;
     using Microsoft.Extensions.Logging;
-    using static slskd.Options.IntegrationOptions;
+    using static slskd.Options.IntegrationsOptions;
 
     /// <summary>
     ///     FTP Integration service.
@@ -50,7 +65,7 @@ namespace slskd.Integrations.FTP
         }
 
         private IFTPClientFactory Factory { get; set; }
-        private FtpOptions FtpOptions => OptionsMonitor.CurrentValue.Integration.Ftp;
+        private FtpOptions FtpOptions => OptionsMonitor.CurrentValue.Integrations.Ftp;
         private ILogger<FTPService> Log { get; set; }
         private IOptionsMonitor<Options> OptionsMonitor { get; }
 
@@ -76,6 +91,7 @@ namespace slskd.Integrations.FTP
                     isRetryable: (attempts, ex) => true,
                     onFailure: (attempts, ex) => Log.LogInformation("Failed attempt #{Attempts} to upload {Filename} to FTP: {Message}", attempts, fileAndParentDirectory, ex.Message),
                     maxAttempts: FtpOptions.RetryAttempts,
+                    baseDelayInMilliseconds: 1000,
                     maxDelayInMilliseconds: 30000);
             }
             catch (RetryException ex)
@@ -93,7 +109,7 @@ namespace slskd.Integrations.FTP
         private async Task AttemptUploadAsync(string filename)
         {
             var fileAndParentDirectory = GetFileAndParentDirectoryFromFilename(filename);
-            var remotePath = FtpOptions.RemotePath.TrimEnd('/').TrimEnd('\\');
+            var remotePath = FtpOptions.RemotePath.TrimEnd('/', '\\');
             var remoteFilename = $"{remotePath}/{fileAndParentDirectory}";
 
             var existsMode = FtpOptions.OverwriteExisting ? FtpRemoteExists.Overwrite : FtpRemoteExists.Skip;

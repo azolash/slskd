@@ -13,6 +13,7 @@
 #   force_migrations: false
 #   no_version_check: false
 #   log_sql: false
+#   log_unobserved_exceptions: false
 #   experimental: false
 #   volatile: false
 #   case_sensitive_reg_ex: false
@@ -36,9 +37,6 @@
 #       instance_name: my_agent # make sure the top-level instance_name of the agent matches!
 #       secret: <a 16-255 character string unique to this agent>
 #       cidr: 0.0.0.0/0,::/0
-# permissions:
-#   file:
-#     mode: ~ # not for Windows, chmod syntax, e.g. 644, 777. can't escalate beyond umask
 # directories:
 #   incomplete: ~
 #   downloads: ~
@@ -53,80 +51,90 @@
 #     storage_mode: memory
 #     workers: 16
 #     retention: ~ # retain indefinitely (do not automatically re-scan)
-# rooms:
-#   - ~
-# global:
+# transfers:
 #   upload:
 #     slots: 20
 #     speed_limit: 1000 # in kibibytes
-#   limits:
-#     queued:
-#       files: 500
-#       megabytes: 5000
-#     daily:
-#       files: 1000
-#       megabytes: 10000
-#       failures: 200
-#     weekly:
-#       files: 5000
-#       megabytes: 50000
-#       failures: 1000
+#     limits:
+#       queued:
+#         files: 500
+#         megabytes: 5000
+#       daily:
+#         files: 1000
+#         megabytes: 10000
+#         failures: 200
+#       weekly:
+#         files: 5000
+#         megabytes: 50000
+#         failures: 1000
 #   download:
 #     slots: 500
 #     speed_limit: 1000
-# groups:
-#   default:
-#     upload:
-#       priority: 500
-#       strategy: roundrobin
-#       slots: 10
-#     limits:
-#       queued:
-#         files: 150
-#         megabytes: 1500
-#       daily: ~ # no daily limits (weekly still apply)
-#       weekly:
-#         files: 1500
-#         megabytes: 15000
-#         failures: 150
-#   leechers:
-#     thresholds:
-#       files: 1
-#       directories: 1
-#     upload:
-#       priority: 999
-#       strategy: roundrobin
-#       slots: 1
-#       speed_limit: 100
-#     limits:
-#       queued:
-#         files: 15
-#         megabytes: 150
-#       daily:
-#         files: 30
-#         megabytes: 300
-#         failures: 10
-#       weekly:
-#         files: 150
-#         megabytes: 1500
-#         failures: 30
-#   blacklisted:
-#     members:
-#       - <username to blacklist>
-#     cidrs:
-#       - <CIDR to blacklist, e.g. 255.255.255.255/32>
-#   user_defined:
-#     my_buddies:
+#     retry:
+#       partial: resume # 'overwrite' or 'resume'
+#       attempts: 3
+#       delay: 5000 # initial time between retries, in milliseconds
+#       max_delay: 60000 # maximum time between retries, in milliseconds
+#     destination:
+#       subdirectory: ${SOURCE_DIRECTORY} # options: SOURCE_USERNAME, SOURCE_PATH, SOURCE_DIRECTORY, BATCH_ID, BATCH_EXTERNAL_ID, SEARCH_ID, SEARCH_TEXT
+#       exists: rename # 'overwrite' or 'rename'
+#       permissions:
+#         mode: ~ # chmod syntax, e.g. 644, 777. does nothing on Windows. 
+#   groups:
+#     default:
 #       upload:
-#         priority: 250
-#         strategy: firstinfirstout
+#         priority: 500
+#         strategy: roundrobin
 #         slots: 10
-#       limits:
-#         queued:
-#           files: 1000 # override global default
+#         limits:
+#           queued:
+#             files: 150
+#             megabytes: 1500
+#           daily: ~ # no daily limits (weekly still apply)
+#           weekly:
+#             files: 1500
+#             megabytes: 15000
+#             failures: 150
+#     leechers:
+#       thresholds:
+#         files: 1
+#         directories: 1
+#       upload:
+#         priority: 999
+#         strategy: roundrobin
+#         slots: 1
+#         speed_limit: 100
+#         limits:
+#           queued:
+#             files: 15
+#             megabytes: 150
+#           daily:
+#             files: 30
+#             megabytes: 300
+#             failures: 10
+#           weekly:
+#             files: 150
+#             megabytes: 1500
+#             failures: 30
+#     blacklisted:
 #       members:
-#         - alice
-#         - bob
+#         - <username to blacklist>
+#       patterns:
+#         - <regular expression to match against usernames>
+#       cidrs:
+#         - <CIDR to blacklist, e.g. 255.255.255.255/32>
+#     user_defined:
+#       my_buddies:
+#         upload:
+#           priority: 250
+#           strategy: firstinfirstout
+#           slots: 10
+#           limits:
+#             queued:
+#               files: 1000 # override global default
+#         members:
+#           - alice
+#           - bob
 # blacklist:
 #   enabled: true
 #   file: <path to file containing CIDRs to blacklist>
@@ -134,12 +142,16 @@
 #   search:
 #     request:
 #       - ^.{1,2}$
+# rooms:
+#   - ~
 # web:
 #   port: 5030
+#   ip_address: 0.0.0.0,[::]
 #   socket: ~
 #   https:
 #     disabled: false
 #     port: 5031
+#     ip_address: 0.0.0.0,[::]
 #     force: false
 #     certificate:
 #       pfx: ~
@@ -159,6 +171,10 @@
 #         key: <some example string between 16 and 255 characters>
 #         role: readonly # readonly, readwrite, administrator
 #         cidr: 0.0.0.0/0,::/0
+#   cors:
+#     allowed_origins:
+#       - https://app.example.com
+#     allow_credentials: false
 # retention:
 #   search: 10080 # 7 days, in minutes
 #   transfers:
@@ -166,16 +182,24 @@
 #       succeeded: 1440 # 1 day, in minutes
 #       errored: 30
 #       cancelled: 5
+#       failed: 180 # any unsuccessful transfer, including errored and cancelled
 #     download:
 #       succeeded: 1440 # 1 day, in minutes
 #       errored: 20160 # 2 weeks, in minutes
 #       cancelled: 5
+#       failed: 180 # any unsuccessful transfer, including errored and cancelled
 #   files:
 #     complete: 20160 # 2 weeks, in minutes
 #     incomplete: 43200 # 30 days, in minutes
 #   logs: 180 # days
+# throttling:
+#   search:
+#     incoming:
+#       concurrency: 10 # number of search requests to process at the same time
+#       circuit_breaker: 500 # maximum number of pending search requests
+#       response_file_limit: 500 # maximum number of files to return in a single search response
 # logger:
-#   disk: false
+#   no_disk: false
 #   no_color: false
 #   loki: ~
 # metrics:
@@ -186,7 +210,7 @@
 #     username: slskd
 #     password: slskd
 # feature:
-#   swagger: false
+#   openapi: false
 # soulseek:
 #   address: vps.slsknet.org
 #   port: 2271
@@ -213,13 +237,25 @@
 #       write: 16384
 #       transfer: 262144
 #       write_queue: 250
+#     mtu: 1500
 #     proxy:
 #       enabled: false
 #       address: ~
 #       port: ~
 #       username: ~
 #       password: ~
-# integration:
+# integrations:
+#   vpn:
+#     enabled: false
+#     port_forwarding: false
+#     polling_interval: 2500
+#     gluetun:
+#       url: http://localhost:8000
+#       timeout: 1000
+#       auth: apikey # or basic or none
+#       api_key: <gluetun API key>
+#       username: <username if using basic auth>
+#       password: <password if using basic auth>
 #   webhooks:
 #     my_webhook:
 #       on:

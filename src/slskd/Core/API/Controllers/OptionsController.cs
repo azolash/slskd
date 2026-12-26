@@ -1,18 +1,33 @@
-﻿// <copyright file="OptionsController.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="OptionsController.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -53,7 +68,7 @@ namespace slskd.Core.API
         private IOptionsSnapshot<Options> OptionsSnapshot { get; }
         private OptionsAtStartup OptionsAtStartup { get; }
         private IStateMutator<State> StateMutator { get; }
-        private ILogger Logger { get; } = Log.ForContext(typeof(OptionsController));
+        private ILogger Log { get; } = Serilog.Log.ForContext<OptionsController>();
 
         /// <summary>
         ///     Gets the current application options.
@@ -68,12 +83,51 @@ namespace slskd.Core.API
         }
 
         /// <summary>
+        ///     Overlay the application options with new values.
+        /// </summary>
+        /// <param name="overlay">The overlay to apply.</param>
+        /// <returns></returns>
+        [HttpPatch]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.AdministratorOnly)]
+        [ProducesResponseType(typeof(OptionsOverlay), 200)]
+        public IActionResult ApplyOverlay([FromBody] OptionsOverlay overlay)
+        {
+            if (!OptionsSnapshot.Value.RemoteConfiguration)
+            {
+                Log.Warning("Blocked options overlay application; remote configuration is disabled");
+                return Forbid();
+            }
+
+            if (overlay is null)
+            {
+                return NoContent();
+            }
+
+            if (!overlay.TryValidate(out var result))
+            {
+                Log.Warning("Options patch validation failed: {Message}", result.GetResultString());
+                return BadRequest(result.GetResultString());
+            }
+
+            try
+            {
+                Program.ApplyConfigurationOverlay(overlay);
+                return Ok(Program.ConfigurationOverlay?.Redact());
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to apply options patch: {Message}", ex.Message);
+                return StatusCode(500, $"Failed to apply options patch: {ex.Message}");
+            }
+        }
+
+        /// <summary>
         ///     Gets the application options provided at startup.
         /// </summary>
         /// <returns></returns>
         [HttpGet]
         [Route("startup")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.AdministratorOnly)]
         [ProducesResponseType(typeof(Options), 200)]
         public IActionResult Startup()
         {
@@ -130,7 +184,7 @@ namespace slskd.Core.API
             return Ok(yaml);
         }
 
-        [HttpPost]
+        [HttpPut]
         [Authorize(Policy = AuthPolicy.JwtOnly, Roles = AuthRole.AdministratorOnly)]
         [Route("yaml")]
         public IActionResult UpdateYamlFile([FromBody] string yaml)
@@ -142,17 +196,19 @@ namespace slskd.Core.API
 
             if (!TryValidateYaml(yaml, out var error))
             {
-                Logger.Error(error, "Failed to validate YAML configuration");
+                Log.Error(error, "Failed to validate YAML configuration");
                 return BadRequest(error);
             }
 
             try
             {
+                IOFile.Copy(Program.ConfigurationFile, $"{Program.ConfigurationFile}.bak", overwrite: true);
+
                 IOFile.WriteAllText(Program.ConfigurationFile, yaml);
 
                 if (OptionsSnapshot.Value.Flags.NoConfigWatch)
                 {
-                    Logger.Information("Configuration watch is disabled; restart required for changes to take effect");
+                    Log.Information("Configuration watch is disabled; restart required for changes to take effect");
                     StateMutator.SetValue(state => state with { PendingRestart = true });
                 }
 
@@ -165,7 +221,7 @@ namespace slskd.Core.API
         }
 
         [HttpPost]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.AdministratorOnly)]
         [Route("yaml/validate")]
         public IActionResult ValidateYamlFile([FromBody] string yaml)
         {
@@ -203,7 +259,7 @@ namespace slskd.Core.API
             }
             catch (Exception ex)
             {
-                Logger.Warning(ex, "Configuration validation failed");
+                Log.Warning(ex, "Configuration validation failed");
 
                 error = ex.Message;
 

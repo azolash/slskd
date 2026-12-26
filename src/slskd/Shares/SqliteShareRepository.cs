@@ -1,18 +1,33 @@
-﻿// <copyright file="SqliteShareRepository.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="SqliteShareRepository.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 namespace slskd.Shares
@@ -69,14 +84,58 @@ namespace slskd.Shares
         /// <param name="repository">The destination repository.</param>
         public void BackupTo(IShareRepository repository)
         {
-            using var sourceConn = GetConnection(ConnectionString);
-            using var backupConn = GetConnection(repository.ConnectionString);
-            sourceConn.BackupDatabase(backupConn);
+            using (var sourceConn = GetConnection(ConnectionString))
+            using (var backupConn = GetConnection(repository.ConnectionString))
+            {
+                sourceConn.BackupDatabase(backupConn);
+            }
+
+            using var backupRepository = new SqliteShareRepository(repository.ConnectionString);
 
             Log.Debug("Vacuuming backup");
-            using var cmd = new SqliteCommand("VACUUM", backupConn);
-            cmd.ExecuteNonQuery();
+            backupRepository.Vacuum();
             Log.Debug("Backup vacuumed successfully");
+
+            Log.Debug("Checkpointing backup");
+            backupRepository.Checkpoint();
+            Log.Debug("Backup checkpointed successfully");
+        }
+
+        /// <summary>
+        ///     Checkpoints the current database, flushing the contents of the WAL (write ahead log) into the table(s).
+        /// </summary>
+        public void Checkpoint()
+        {
+            const int maxAttempts = 3;
+
+            using var conn = GetConnection();
+
+            for (var attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                using var cmd = new SqliteCommand("PRAGMA wal_checkpoint(TRUNCATE);", conn);
+                using var reader = cmd.ExecuteReader();
+
+                reader.Read();
+
+                var busy = reader.GetInt32(0); // another operation prevented the checkpoint (true/false)
+                var log = reader.GetInt32(1); // number of frames in the WAL at the start
+                var checkpointed = reader.GetInt32(2); // number of frames moved from the WAL to the db
+
+                if (busy == 0 && checkpointed == log)
+                {
+                    Log.Debug("WAL checkpoint complete; {Log} frames in log, {Checkpointed} checkpointed", log, checkpointed);
+                    return;
+                }
+
+                Log.Warning("WAL checkpoint attempt {Attempt} of {MaxAttempts} did not fully complete; {Log} frames in log, {Checkpointed} checkpointed", attempt, maxAttempts, log, checkpointed);
+
+                if (attempt < maxAttempts)
+                {
+                    System.Threading.Thread.Sleep(TimeSpan.FromSeconds(1));
+                }
+            }
+
+            throw new TimeoutException($"Failed to fully checkpoint the shares database after {maxAttempts} attempts");
         }
 
         /// <summary>
@@ -98,8 +157,8 @@ namespace slskd.Shares
                 }
                 else
                 {
-                    cmd = new SqliteCommand("SELECT COUNT(*) FROM directories WHERE name LIKE @prefix || '%'", conn);
-                    cmd.Parameters.AddWithValue("prefix", parentDirectory);
+                    cmd = new SqliteCommand("SELECT COUNT(*) FROM directories WHERE name LIKE @prefix || '%' ESCAPE '^'", conn);
+                    cmd.Parameters.AddWithValue("prefix", parentDirectory.Replace("^", "^^").Replace("%", "^%").Replace("_", "^_"));
                 }
 
                 var reader = cmd.ExecuteReader();
@@ -131,8 +190,8 @@ namespace slskd.Shares
                 }
                 else
                 {
-                    cmd = new SqliteCommand("SELECT COUNT(*) FROM files WHERE maskedFilename LIKE @prefix || '%'", conn);
-                    cmd.Parameters.AddWithValue("prefix", parentDirectory);
+                    cmd = new SqliteCommand("SELECT COUNT(*) FROM files WHERE maskedFilename LIKE @prefix || '%' ESCAPE '^'", conn);
+                    cmd.Parameters.AddWithValue("prefix", parentDirectory.Replace("^", "^^").Replace("%", "^%").Replace("_", "^_"));
                 }
 
                 var reader = cmd.ExecuteReader();
@@ -157,7 +216,9 @@ namespace slskd.Shares
         {
             using var conn = GetConnection();
 
-            conn.ExecuteNonQuery("PRAGMA journal_mode=WAL");
+            // warning: with synchronous=0, an operating system crash can leave the database corrupted.
+            // if this occurs we should generate a new one, so this is _probably_ ok
+            conn.ExecuteNonQuery("PRAGMA journal_mode=WAL; PRAGMA synchronous=0;");
 
             if (discardExisting)
             {
@@ -175,6 +236,10 @@ namespace slskd.Shares
             conn.ExecuteNonQuery("CREATE TABLE IF NOT EXISTS files " +
                 "(maskedFilename TEXT PRIMARY KEY, originalFilename TEXT NOT NULL, size BIGINT NOT NULL, touchedAt TEXT NOT NULL, code INTEGER DEFAULT 1 NOT NULL, " +
                 "extension TEXT, attributeJson TEXT NOT NULL, timestamp INTEGER NOT NULL);");
+
+            conn.ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_files_timestamp ON files(timestamp)");
+            conn.ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_directories_timestamp ON directories(timestamp)");
+            conn.ExecuteNonQuery("CREATE INDEX IF NOT EXISTS idx_scans_timestamp ON scans(timestamp DESC)");
         }
 
         /// <summary>
@@ -349,8 +414,8 @@ namespace slskd.Shares
                 }
                 else
                 {
-                    cmd = new SqliteCommand("SELECT name from directories WHERE name LIKE @prefix || '%' ORDER BY name ASC;", conn);
-                    cmd.Parameters.AddWithValue("prefix", parentDirectory);
+                    cmd = new SqliteCommand("SELECT name from directories WHERE name LIKE @prefix || '%' ESCAPE '^' ORDER BY name ASC;", conn);
+                    cmd.Parameters.AddWithValue("prefix", parentDirectory.Replace("^", "^^").Replace("%", "^%").Replace("_", "^_"));
                 }
 
                 var reader = cmd.ExecuteReader();
@@ -389,15 +454,15 @@ namespace slskd.Shares
                 }
                 else
                 {
-                    cmd = new SqliteCommand("SELECT maskedFilename, code, size, extension, attributeJson FROM files WHERE maskedFilename LIKE @match ORDER BY maskedFilename ASC;", conn);
-                    cmd.Parameters.AddWithValue("match", parentDirectory + '%');
+                    cmd = new SqliteCommand("SELECT maskedFilename, code, size, extension, attributeJson FROM files WHERE maskedFilename LIKE @match ESCAPE '^' ORDER BY maskedFilename ASC;", conn);
+                    cmd.Parameters.AddWithValue("match", parentDirectory.Replace("^", "^^").Replace("%", "^%").Replace("_", "^_") + '%');
                 }
 
                 var reader = cmd.ExecuteReader();
 
                 while (reader.Read())
                 {
-                    var filename = reader.GetString(0);
+                    var maskedFilename = reader.GetString(0);
                     var code = reader.GetInt32(1);
                     var size = reader.GetInt64(2);
                     var extension = reader.GetString(3);
@@ -405,9 +470,9 @@ namespace slskd.Shares
 
                     var attributeList = attributeJson.FromJson<List<FileAttribute>>();
 
-                    filename = includeFullPath ? filename : filename.GetNormalizedFileName();
+                    maskedFilename = includeFullPath ? maskedFilename : maskedFilename.GetNormalizedFileName();
 
-                    var file = new Soulseek.File(code, filename, size, extension, attributeList);
+                    var file = new Soulseek.File(code, maskedFilename, size, extension, attributeList);
 
                     results.Add(file);
                 }
@@ -511,8 +576,9 @@ namespace slskd.Shares
         ///     Searches the database for files matching the specified <paramref name="query"/>.
         /// </summary>
         /// <param name="query">The search query.</param>
+        /// <param name="limit">An optional row limit.</param>
         /// <returns>The list of matching files.</returns>
-        public IEnumerable<Soulseek.File> Search(SearchQuery query)
+        public IEnumerable<Soulseek.File> Search(SearchQuery query, int? limit = null)
         {
             string Clean(string str) => str.Replace("/", " ")
                 .Replace("\\", " ")
@@ -525,8 +591,8 @@ namespace slskd.Shares
 
             var sql = $"SELECT files.maskedFilename, files.code, files.size, files.extension, files.attributeJson FROM filenames " +
                 "INNER JOIN files ON filenames.maskedFilename = files.maskedFilename " +
-                $"WHERE filenames MATCH '({match}) {(query.Exclusions.Any() ? $"NOT ({exclusions})" : string.Empty)}' " +
-                "ORDER BY filenames.maskedFilename ASC;";
+                "WHERE filenames MATCH @match " +
+                $"ORDER BY filenames.maskedFilename ASC {(limit.HasValue ? $"LIMIT {limit.Value}" : string.Empty)};";
 
             var results = new List<Soulseek.File>();
 
@@ -534,6 +600,7 @@ namespace slskd.Shares
             {
                 using var conn = GetConnection();
                 using var cmd = new SqliteCommand(sql, conn);
+                cmd.Parameters.AddWithValue("match", $"({match}) {(query.Exclusions.Any() ? $"NOT ({exclusions})" : string.Empty)}");
                 using var reader = cmd.ExecuteReader();
 
                 while (reader.Read())
@@ -687,6 +754,7 @@ namespace slskd.Shares
             {
                 if (disposing)
                 {
+                    KeepaliveTimer.Dispose();
                     KeepaliveConnection.Dispose();
                 }
 

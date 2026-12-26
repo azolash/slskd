@@ -1,24 +1,40 @@
-// <copyright file="PrometheusService.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="PrometheusService.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
-namespace slskd;
+namespace slskd.Telemetry;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -28,6 +44,25 @@ public class PrometheusService
 {
     private static Regex PrometheusLineSplittingRegex { get; } = new Regex(@"([a-zA-Z_:][a-zA-Z0-9_:]*)(?:{(.*)})?\s+([^\s]+)", RegexOptions.Compiled);
     private static Regex PrometheusLabelSplittingRegex { get; } = new Regex("([a-zA-Z_][a-zA-Z0-9_]*)\\s*=\\s*\"([^\"]*)\"", RegexOptions.Compiled);
+
+    /// <summary>
+    ///     These metrics repeat many times with disambiguating labels, and this conflicts with the current approach
+    ///     for building metrics in object format; dictionary entries (keyed by the names seen in this list) conflict,
+    ///     and values are merged and potentially collide. This could be fixed by pulling disambiguating labels up into
+    ///     the names, but these labels are things like HTTP route names, exception types, and server addresses. All of
+    ///     which has very little value to an application that wants to display metrics to an end user (which is why this exists).
+    ///
+    ///     The easy solution is to just ignore these classes of metrics, and that's what I'm going to do.
+    ///
+    ///     This can be revisited if someone feels very strongly.
+    /// </summary>
+    private static Regex[] ExcludedMetrics { get; } = new[]
+    {
+        new Regex("^microsoft_aspnetcore_hosting_http_server_request_duration.*", RegexOptions.Compiled),
+        new Regex("^system_net_http_http_client_request_time_in_queue.*", RegexOptions.Compiled),
+        new Regex("^system_net_http_http_client_request_duration.*", RegexOptions.Compiled),
+        new Regex("^microsoft_aspnetcore_server_kestrel_kestrel_connection_duration.*", RegexOptions.Compiled),
+    };
 
     /// <summary>
     ///     Get the current list of Prometheus metrics in Prometheus exposition format (text based).
@@ -85,6 +120,12 @@ public class PrometheusService
                 continue;
             }
 
+            // see the note above about excluded metrics and why this is necessary
+            if (ExcludedMetrics.Any(regex => regex.IsMatch(name)))
+            {
+                continue;
+            }
+
             var type = lines[startIndex + 1].Substring(7).Split(' ', 2)[1];
             var metric = new PrometheusMetric() { Name = name, Help = help, Type = type };
 
@@ -97,7 +138,9 @@ public class PrometheusService
                     var groups = match.Groups;
                     var sampleName = groups[1].Value;
                     var sampleLabels = groups[2].Value;
-                    var sampleValue = double.Parse(groups[3].Value);
+
+                    // the exposition format is culture invariant, and uses '+Inf'/'-Inf' which .NET doesn't recognize
+                    var sampleValue = double.Parse(groups[3].Value.Replace("Inf", "Infinity"), NumberStyles.Float, CultureInfo.InvariantCulture);
                     var labels = ParseLabels(sampleLabels);
 
                     if (type.Equals("counter") || type.Equals("gauge"))

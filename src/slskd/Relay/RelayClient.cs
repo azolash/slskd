@@ -1,18 +1,33 @@
-﻿// <copyright file="RelayClient.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+﻿// <copyright file="RelayClient.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -24,6 +39,7 @@ namespace slskd.Relay
     using System.Diagnostics;
     using System.IO;
     using System.Net.Http;
+    using System.Security.Cryptography;
     using System.Threading;
     using System.Threading.Tasks;
     using Microsoft.AspNetCore.SignalR.Client;
@@ -133,7 +149,15 @@ namespace slskd.Relay
 
                         // the controller will send an authentication challenge immediately after connection
                         // wait for the auth handler to log in before proceeding with the initial share upload
-                        await LoggedInTaskCompletionSource.Task;
+                        try
+                        {
+                            await LoggedInTaskCompletionSource.Task;
+                        }
+                        catch (Exception)
+                        {
+                            await StopAsync(cancellationToken);
+                            throw;
+                        }
 
                         Log.Information("Uploading shares...");
 
@@ -162,8 +186,9 @@ namespace slskd.Relay
                         Log.Warning("Failed attempt #{Attempts} to connect to relay controller: {Message}", attempts, ex.Message);
                     },
                     maxAttempts: int.MaxValue,
+                    baseDelayInMilliseconds: 1000,
                     maxDelayInMilliseconds: 30000,
-                    StartCancellationTokenSource.Token);
+                    cancellationToken: StartCancellationTokenSource.Token);
             }
             finally
             {
@@ -212,6 +237,7 @@ namespace slskd.Relay
                 if (disposing)
                 {
                     _ = HubConnection?.DisposeAsync();
+                    StartCancellationTokenSource?.Dispose();
                 }
 
                 Disposed = true;
@@ -222,10 +248,10 @@ namespace slskd.Relay
         {
             var options = OptionsMonitor.CurrentValue;
 
-            var key = Pbkdf2.GetKey(options.Relay.Controller.Secret, options.InstanceName, 48);
+            var key = Pbkdf2.GetKey(options.Relay.Controller.Secret, options.InstanceName, 32);
             var tokenBytes = System.Text.Encoding.UTF8.GetBytes(token);
 
-            return Aes.Encrypt(tokenBytes, key).ToBase62();
+            return HMACSHA256.HashData(key, tokenBytes).ToBase62();
         }
 
         private string ComputeCredential(Guid token) => ComputeCredential(token.ToString());
@@ -254,10 +280,10 @@ namespace slskd.Relay
 
                 // if the client is attempting a connection, cancel it it's going to be dropped when we create a new instance, but
                 // we need the retry loop around connection to stop.
-                StartCancellationTokenSource?.Cancel();
+                StartCancellationTokenSource?.Cancel(swallowObjectDisposedException: true);
 
                 HubConnection = new HubConnectionBuilder()
-                    .WithUrl($"{options.Relay.Controller.Address}/hub/relay", builder =>
+                    .WithUrl($"{options.Relay.Controller.Address.TrimEnd('/')}/hub/relay", builder =>
                     {
                         builder.AccessTokenProvider = () => Task.FromResult(options.Relay.Controller.ApiKey);
                         builder.HttpMessageHandlerFactory = (message) =>
@@ -322,7 +348,7 @@ namespace slskd.Relay
             }
 
             client.Timeout = TimeSpan.FromMilliseconds(int.MaxValue);
-            client.BaseAddress = new(options.Address);
+            client.BaseAddress = new(options.Address.TrimEnd('/'));
             return client;
         }
 
@@ -346,19 +372,22 @@ namespace slskd.Relay
 
                 LoggedInTaskCompletionSource.TrySetResult();
             }
-            catch (UnauthorizedAccessException)
-            {
-                await HubConnection.StopAsync();
-                Log.Error("Relay controller authentication failed. Check configuration.");
-            }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to handle authentication challenge: {Message}", ex.Message);
+                LoggedInTaskCompletionSource.TrySetException(ex);
             }
         }
 
         private async Task HandleFileInfoRequest(string filename, Guid id)
         {
+            if (FileSafety.ContainsTraversalSegments(filename))
+            {
+                Log.Warning("Suspicious attempt to request file info containing unsafe path segments (one or more of path traversal characters '.' and '..'). Requested file: {filename}", filename);
+                await HubConnection.InvokeAsync(nameof(RelayHub.ReturnFileInfo), id, false, 0);
+                return;
+            }
+
             Log.Information("Relay controller requested file info for {Filename} with ID {Id}", filename, id);
 
             try
@@ -376,8 +405,15 @@ namespace slskd.Relay
             }
         }
 
-        private Task HandleFileUploadRequest(string filename, long startOffset, Guid token)
+        private async Task HandleFileUploadRequest(string filename, long startOffset, Guid token)
         {
+            if (FileSafety.ContainsTraversalSegments(filename))
+            {
+                Log.Warning("Suspicious attempt to request a file upload containing unsafe path segments (one or more of path traversal characters '.' and '..'). Requested file: {filename}", filename);
+                await HubConnection.InvokeAsync(nameof(RelayHub.NotifyFileUploadFailed), token, "Requested filename contains unsafe path segments");
+                return;
+            }
+
             _ = Task.Run(async () =>
             {
                 Log.Information("Relay controller requested file {Filename} with ID {Id}", filename, token);
@@ -412,7 +448,9 @@ namespace slskd.Relay
                     request.Content = content;
 
                     Log.Information("Beginning upload of file {Filename} with ID {Id}", filename, token);
-                    var response = await CreateHttpClient().SendAsync(request);
+
+                    using var client = CreateHttpClient();
+                    using var response = await client.SendAsync(request);
 
                     if (!response.IsSuccessStatusCode)
                     {
@@ -428,36 +466,40 @@ namespace slskd.Relay
                     Log.Error(ex, "Failed to handle file request: {Message}", ex.Message);
 
                     // report the failure to the controller. this avoids a failure due to timeout.
-                    await HubConnection.InvokeAsync(nameof(RelayHub.NotifyFileUploadFailed), token);
+                    await HubConnection.InvokeAsync(nameof(RelayHub.NotifyFileUploadFailed), token, ex.Message);
                 }
             });
-
-            return Task.CompletedTask;
         }
 
-        private Task HandleNotifyFileDownloadCompleted(string filename, Guid token)
+        private async Task HandleNotifyFileDownloadCompleted(string filename, Guid token)
         {
+            if (FileSafety.ContainsTraversalSegments(filename))
+            {
+                Log.Warning("Suspicious attempt to solicit a file download containing unsafe path segments (one or more of path traversal characters '.' and '..'). Requested file: {filename}", filename);
+                return;
+            }
+
             if (!OptionsMonitor.CurrentValue.Relay.Controller.Downloads)
             {
-                return Task.CompletedTask;
+                return;
             }
 
             Log.Information("Relay controller sent a download notification for {Filename} ({Token})", filename, token);
 
             _ = Task.Run(async () =>
             {
-                var destinationFile = Path.Combine(OptionsMonitor.CurrentValue.Directories.Downloads, filename);
+                var destinationFile = FileSafety.CombineSafely(OptionsMonitor.CurrentValue.Directories.Downloads, filename);
 
                 if (OptionsMonitor.CurrentValue.Relay.Mode.ToEnum<RelayMode>() == RelayMode.Debug)
                 {
                     // if we're debugging, we're referencing the same file for both the controller and agent which will lead to an
                     // access violation. prefix the destination file to avoid this.
-                    destinationFile = Path.Combine(OptionsMonitor.CurrentValue.Directories.Downloads, $"{filename}.relayed");
+                    destinationFile = FileSafety.CombineSafely(OptionsMonitor.CurrentValue.Directories.Downloads, $"{filename}.relayed");
                 }
 
                 // if the controller is Windows and the agent is Linux or vice versa, we need to translate the filename to the
                 // local OS or we're going to get funny results when we go to write the file
-                destinationFile = destinationFile.LocalizePath();
+                destinationFile = FileSafety.LocalizePath(destinationFile);
 
                 await Retry.Do(task: async () =>
                 {
@@ -482,12 +524,11 @@ namespace slskd.Relay
                 isRetryable: (_, _) => true,
                 onFailure: (_, ex) => Log.Error(ex, "Failed to handle file download notification for {Filename} ({Token})", filename, token),
                 maxAttempts: 3,
+                baseDelayInMilliseconds: 1000,
                 maxDelayInMilliseconds: 60000);
 
                 Log.Information("File {Filename} successfully downloaded to {Destination}", filename, destinationFile);
             });
-
-            return Task.CompletedTask;
         }
 
         private Task HubConnection_Closed(Exception arg)
@@ -515,6 +556,8 @@ namespace slskd.Relay
                 Log.Information("Uploading shares...");
 
                 await UploadSharesAsync();
+
+                Log.Information("Shares uploaded. Ready to relay files.");
             }
             catch (Exception ex)
             {
@@ -525,8 +568,6 @@ namespace slskd.Relay
                 await StopAsync();
                 _ = StartAsync();
             }
-
-            Log.Information("Shares uploaded. Ready to relay files.");
         }
 
         private Task HubConnection_Reconnecting(Exception arg)
@@ -567,7 +608,7 @@ namespace slskd.Relay
                 return;
             }
 
-            var temp = Path.Combine(Path.GetTempPath(), Program.AppName, $"share_backup_{Path.GetRandomFileName()}.db");
+            var temp = FileSafety.CombineSafely(Path.GetTempPath(), Program.AppName, $"share_backup_{Path.GetRandomFileName()}.db");
 
             try
             {
@@ -592,8 +633,9 @@ namespace slskd.Relay
                     isRetryable: (_, _) => true,
                     onFailure: (count, ex) => Log.Warning("Failed attempt #{Attempts} to obtain share upload token: {Message}", count, ex.Message),
                     maxAttempts: 3,
+                    baseDelayInMilliseconds: 1000,
                     maxDelayInMilliseconds: 5000,
-                    cancellationToken);
+                    cancellationToken: cancellationToken);
 
                 Log.Debug("Share upload token {Token}", token);
 
@@ -619,7 +661,9 @@ namespace slskd.Relay
 
                 Log.Information("Beginning upload of shares ({Size})", size);
                 Log.Debug("Shares: {Shares}", Shares.LocalHost.Shares.ToJson());
-                var response = await CreateHttpClient().SendAsync(request, cancellationToken);
+
+                using var client = CreateHttpClient();
+                using var response = await client.SendAsync(request, cancellationToken);
 
                 if (!response.IsSuccessStatusCode)
                 {

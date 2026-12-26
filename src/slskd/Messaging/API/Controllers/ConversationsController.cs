@@ -1,18 +1,33 @@
-﻿// <copyright file="ConversationsController.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="ConversationsController.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -25,6 +40,7 @@ namespace slskd.Messaging.API
     using Asp.Versioning;
     using Microsoft.AspNetCore.Authorization;
     using Microsoft.AspNetCore.Mvc;
+    using slskd.Users;
 
     /// <summary>
     ///     Conversations.
@@ -41,19 +57,23 @@ namespace slskd.Messaging.API
         /// </summary>
         /// <param name="applicationStateMonitor"></param>
         /// <param name="messagingService"></param>
+        /// <param name="userService"></param>
         /// <param name="optionsSnapshot"></param>
         public ConversationsController(
             IStateMonitor<State> applicationStateMonitor,
             IMessagingService messagingService,
+            IUserService userService,
             IOptionsSnapshot<Options> optionsSnapshot)
         {
             ApplicationStateMonitor = applicationStateMonitor;
             Messages = messagingService;
+            Users = userService;
             OptionsSnapshot = optionsSnapshot;
         }
 
         private IStateMonitor<State> ApplicationStateMonitor { get; }
         private IMessagingService Messages { get; }
+        private IUserService Users { get; }
         private IOptionsSnapshot<Options> OptionsSnapshot { get; }
 
         /// <summary>
@@ -67,17 +87,17 @@ namespace slskd.Messaging.API
         ///     A conversation with the specified username, or a message matching the specified id could not be found.
         /// </response>
         [HttpPut("{username}/{id}")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
         [ProducesResponseType(200)]
         [ProducesResponseType(404)]
-        public async Task<IActionResult> Acknowledge([FromRoute] string username, [FromRoute] int id)
+        public async Task<IActionResult> Acknowledge([FromRoute, UrlEncoded] string username, [FromRoute] int id)
         {
             if (Program.IsRelayAgent)
             {
                 return Forbid();
             }
 
-            var message = Messages.Conversations.FindMessageAsync(username, id);
+            var message = await Messages.Conversations.FindMessageAsync(username, id);
 
             if (message == default)
             {
@@ -97,17 +117,17 @@ namespace slskd.Messaging.API
         /// <response code="200">The request completed successfully.</response>
         /// <response code="404">A conversation with the specified username could not be found.</response>
         [HttpPut("{username}")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
         [ProducesResponseType(200)]
         [ProducesResponseType(404)]
-        public async Task<IActionResult> AcknowledgeAll([FromRoute] string username)
+        public async Task<IActionResult> AcknowledgeAll([FromRoute, UrlEncoded] string username)
         {
             if (Program.IsRelayAgent)
             {
                 return Forbid();
             }
 
-            var conversation = Messages.Conversations.FindAsync(username);
+            var conversation = await Messages.Conversations.FindAsync(username);
 
             if (conversation == default)
             {
@@ -126,17 +146,17 @@ namespace slskd.Messaging.API
         /// <response code="204">The request completed successfully.</response>
         /// <response code="404">A conversation with the specified username could not be found.</response>
         [HttpDelete("{username}")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
         [ProducesResponseType(404)]
         [ProducesResponseType(204)]
-        public async Task<IActionResult> Close([FromRoute] string username)
+        public async Task<IActionResult> Close([FromRoute, UrlEncoded] string username)
         {
             if (Program.IsRelayAgent)
             {
                 return Forbid();
             }
 
-            var conversation = Messages.Conversations.FindAsync(username, includeInactive: false);
+            var conversation = await Messages.Conversations.FindAsync(username, includeInactive: false);
 
             if (conversation == default)
             {
@@ -185,7 +205,7 @@ namespace slskd.Messaging.API
         [Authorize(Policy = AuthPolicy.Any)]
         [ProducesResponseType(typeof(Conversation), 200)]
         [ProducesResponseType(404)]
-        public async Task<IActionResult> GetByUsername([FromRoute] string username, [FromQuery] bool includeMessages = true)
+        public async Task<IActionResult> GetByUsername([FromRoute, UrlEncoded] string username, [FromQuery] bool includeMessages = true)
         {
             if (Program.IsRelayAgent)
             {
@@ -206,7 +226,7 @@ namespace slskd.Messaging.API
         [Authorize(Policy = AuthPolicy.Any)]
         [ProducesResponseType(typeof(List<PrivateMessage>), 200)]
         [ProducesResponseType(404)]
-        public async Task<IActionResult> GetMessagesByUsername([FromRoute] string username, [FromQuery] bool unAcknowledgedOnly = false)
+        public async Task<IActionResult> GetMessagesByUsername([FromRoute, UrlEncoded] string username, [FromQuery] bool unAcknowledgedOnly = false)
         {
             if (Program.IsRelayAgent)
             {
@@ -239,14 +259,19 @@ namespace slskd.Messaging.API
         /// <response code="201">The request completed successfully.</response>
         /// <response code="400">The specified message is null or empty.</response>
         [HttpPost("{username}")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
         [ProducesResponseType(201)]
         [ProducesResponseType(400)]
-        public async Task<IActionResult> Send([FromRoute] string username, [FromBody] string message)
+        public async Task<IActionResult> Send([FromRoute, UrlEncoded] string username, [FromBody] string message)
         {
             if (Program.IsRelayAgent)
             {
                 return Forbid();
+            }
+
+            if (Users.IsBlacklisted(username))
+            {
+                return StatusCode(200);
             }
 
             if (string.IsNullOrEmpty(message))

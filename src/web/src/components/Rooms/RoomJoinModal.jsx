@@ -25,7 +25,7 @@ const RoomJoinModal = ({ joinRoom: parentJoinRoom, ...modalOptions }) => {
     const getAvailableRooms = async () => {
       setLoading(true);
       const availableResult = await rooms.getAvailable();
-      setAvailable(availableResult);
+      setAvailable(availableResult ?? []);
       setLoading(false);
     };
 
@@ -33,7 +33,9 @@ const RoomJoinModal = ({ joinRoom: parentJoinRoom, ...modalOptions }) => {
   }, [open]);
 
   const sortedAvailable = useMemo(() => {
-    const sorted = [...available].filter((room) => room.name.includes(filter));
+    const sorted = [...available].filter((room) =>
+      room.name.toLowerCase().includes(filter.toLowerCase()),
+    );
 
     sorted.sort((a, b) => {
       if (sortOrder === 'asc') {

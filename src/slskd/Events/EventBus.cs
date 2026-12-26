@@ -1,18 +1,33 @@
-// <copyright file="EventBus.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="EventBus.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 namespace slskd.Events;
@@ -73,6 +88,15 @@ public class EventBus
     public virtual void Raise<T>(T data)
         where T : Event
     {
+        // we look up the list of subscribers using T, and then cast the callback to Func<T, Task>, and this breaks when
+        // T is Event rather than the derived type.  the fix for this involves wrapping the callbacks with another delegate
+        // that performs the proper cast (or just rethinking this approach entirely), so we're just going to throw
+        // at run-time instead, which the smallest amount of functional testing will surface
+        if (typeof(T) == typeof(Event))
+        {
+            throw new ArgumentException($"Raise can not be called with a type argument of type Event because the bus can't properly source the list of subscribers.  Supply the derived Event Type when calling");
+        }
+
         Log.Debug("Handling {Type}: {Data}", typeof(T), data);
 
         // save the event to the database before broadcasting to consumers
@@ -109,6 +133,24 @@ public class EventBus
                             task => Log.Error(task.Exception, "Catch-All Subscriber {Name} for {Type} encountered an error: {Message}", subscriber.Key, typeof(Event), task.Exception.Message),
                             continuationOptions: TaskContinuationOptions.OnlyOnFaulted)));
         }
+    }
+
+    /// <summary>
+    ///     Subscribes a <paramref name="subscriber"/>'s <paramref name="callback"/> to an event.
+    /// </summary>
+    /// <param name="subscriber">The unique name of the subscriber.</param>
+    /// <param name="callback">The callback function to execute when an event is raised.</param>
+    /// <typeparam name="T">The Type of the event.</typeparam>
+    /// <exception cref="ArgumentException">Thrown if the specified <paramref name="subscriber"/> is null or whitespace.</exception>
+    /// <exception cref="ArgumentNullException">Thrown if the specified <paramref name="callback"/> is null.</exception>
+    public virtual void Subscribe<T>(string subscriber, Action<T> callback)
+        where T : Event
+    {
+        Subscribe<T>(subscriber, e =>
+        {
+            callback(e);
+            return Task.CompletedTask;
+        });
     }
 
     /// <summary>

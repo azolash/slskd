@@ -1,26 +1,44 @@
-﻿// <copyright file="SessionController.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="SessionController.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
 
 namespace slskd.Core.API
 {
+    using System.Security.Cryptography;
+    using System.Text;
     using Asp.Versioning;
     using Microsoft.AspNetCore.Authorization;
+    using Microsoft.AspNetCore.Http;
     using Microsoft.AspNetCore.Mvc;
     using Serilog;
     using slskd.Authentication;
@@ -36,7 +54,7 @@ namespace slskd.Core.API
     public class SessionController : ControllerBase
     {
         public SessionController(
-            ISecurityService securityService,
+            SecurityService securityService,
             IOptionsSnapshot<Options> optionsSnapshot,
             OptionsAtStartup optionsAtStartup)
         {
@@ -47,7 +65,7 @@ namespace slskd.Core.API
 
         private IOptionsSnapshot<Options> OptionsSnapshot { get; set; }
         private OptionsAtStartup OptionsAtStartup { get; set; }
-        private ISecurityService Security { get; }
+        private SecurityService Security { get; }
         private ILogger Log { get; } = Serilog.Log.ForContext<SessionController>();
 
         /// <summary>
@@ -100,13 +118,15 @@ namespace slskd.Core.API
         {
             if (OptionsAtStartup.Headless)
             {
-                Log.Warning("Login from {User} rejected; web UI is DISABLED when running in headless mode", login.Username);
+                // if running headless, reject all login attempts and provide no feedback about inputs; there is nothing
+                // a caller can do to change the outcome, so a 400 is misleading
+                Log.Warning("Login from {User} rejected; web UI is DISABLED when running in headless mode", login?.Username ?? "<unspecified>");
                 return Forbid();
             }
 
             if (login == default)
             {
-                return BadRequest();
+                return BadRequest("No credentials provided");
             }
 
             if (string.IsNullOrWhiteSpace(login.Username) || string.IsNullOrWhiteSpace(login.Password))
@@ -114,8 +134,24 @@ namespace slskd.Core.API
                 return BadRequest("Username and/or Password missing or invalid");
             }
 
+            Options.WebOptions.WebAuthenticationOptions options = OptionsSnapshot.Value.Web.Authentication;
+
+            if (string.IsNullOrEmpty(options.Username) || string.IsNullOrEmpty(options.Password))
+            {
+                // validation within the Options class should prevent this, but confirm in case of regression
+                Log.Error("Authentication is misconfigured; when enabled, username and password must be at least one character. Login is disabled.");
+                return StatusCode(StatusCodes.Status500InternalServerError, "Login disabled, check application logs for details");
+            }
+
+            // compare in constant time to avoid timing attacks
+            static bool ParanoidEquals(string left, string right)
+                => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(left), Encoding.UTF8.GetBytes(right));
+
             // only admin login for now
-            if (OptionsSnapshot.Value.Web.Authentication.Username == login.Username && OptionsSnapshot.Value.Web.Authentication.Password == login.Password)
+            var usernameMatches = ParanoidEquals(options.Username, login.Username);
+            var passwordMatches = ParanoidEquals(options.Password, login.Password);
+
+            if (usernameMatches & passwordMatches)
             {
                 return Ok(new TokenResponse(Security.GenerateJwt(login.Username, Role.Administrator)));
             }

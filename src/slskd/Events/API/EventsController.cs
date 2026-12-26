@@ -1,18 +1,33 @@
-// <copyright file="EventsController.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="EventsController.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 namespace slskd.Events.API;
@@ -108,7 +123,7 @@ public class EventsController : ControllerBase
     /// <response code="500">An unexpected error is encountered.</response>
     /// <response code="201">The request completed successfully.</response>
     [HttpPost("{type}", Name = nameof(RaiseEvent))]
-    [Authorize(Policy = AuthPolicy.Any)]
+    [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
     [ProducesResponseType(typeof(string), 400)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -116,7 +131,7 @@ public class EventsController : ControllerBase
     [ProducesResponseType(typeof(Event), 201)]
     public IActionResult RaiseEvent([FromRoute] string type, [FromBody] string disambiguator)
     {
-        if (!Enum.TryParse<EventType>(type, ignoreCase: true, out var eventType))
+        if (!Enum.TryParse<EventType>(type, ignoreCase: true, out var eventType) || !Enum.IsDefined(eventType))
         {
             var names = Enum.GetNames(typeof(EventType))
                 .Where(n => n != EventType.Any.ToString() && n != EventType.None.ToString());
@@ -133,18 +148,45 @@ public class EventsController : ControllerBase
         {
             var d = disambiguator;
 
-            Event @event = eventType switch
-            {
-                EventType.DownloadFileComplete => new DownloadFileCompleteEvent { LocalFilename = $"{d}local.file", RemoteFilename = $"{d}remote.file", Transfer = new Transfer() },
-                EventType.DownloadDirectoryComplete => new DownloadDirectoryCompleteEvent { LocalDirectoryName = $"{d}local.directory", RemoteDirectoryName = $"{d}remote.directory", Username = $"{d}username" },
-                EventType.UploadFileComplete => new UploadFileCompleteEvent { LocalFilename = $"{d}local.file", RemoteFilename = $"{d}remote.file", Transfer = new Transfer() },
-                EventType.PrivateMessageReceived => new PrivateMessageReceivedEvent { Message = new PrivateMessage { Id = 42, Timestamp = DateTime.UtcNow, Username = $"{d}username", Message = $"{d}message" } },
-                EventType.RoomMessageReceived => new RoomMessageReceivedEvent { Message = new RoomMessage { RoomName = $"{d}room", Username = $"{d}username", Message = $"{d}message" } },
-                EventType.Noop => new NoopEvent(),
-                _ => throw new SlskdException($"Event type {eventType} is an enum member but is not handled.  Please submit an issue on GitHub."),
-            };
+            Event @event;
 
-            EventBus.Raise(@event);
+            // each event must be raised using its concrete type so that the correct subscribers are invoked
+            switch (eventType)
+            {
+                case EventType.DownloadFileComplete:
+                    var downloadFileComplete = new DownloadFileCompleteEvent { LocalFilename = $"{d}local.file", RemoteFilename = $"{d}remote.file", Transfer = new Transfer() };
+                    EventBus.Raise(downloadFileComplete);
+                    @event = downloadFileComplete;
+                    break;
+                case EventType.DownloadDirectoryComplete:
+                    var downloadDirectoryComplete = new DownloadDirectoryCompleteEvent { LocalDirectoryName = $"{d}local.directory", RemoteDirectoryName = $"{d}remote.directory", Username = $"{d}username" };
+                    EventBus.Raise(downloadDirectoryComplete);
+                    @event = downloadDirectoryComplete;
+                    break;
+                case EventType.UploadFileComplete:
+                    var uploadFileComplete = new UploadFileCompleteEvent { LocalFilename = $"{d}local.file", RemoteFilename = $"{d}remote.file", Transfer = new Transfer() };
+                    EventBus.Raise(uploadFileComplete);
+                    @event = uploadFileComplete;
+                    break;
+                case EventType.PrivateMessageReceived:
+                    var privateMessageReceived = new PrivateMessageReceivedEvent { Message = new PrivateMessage { Id = 42, Timestamp = DateTime.UtcNow, Username = $"{d}username", Message = $"{d}message" } };
+                    EventBus.Raise(privateMessageReceived);
+                    @event = privateMessageReceived;
+                    break;
+                case EventType.RoomMessageReceived:
+                    var roomMessageReceived = new RoomMessageReceivedEvent { Message = new RoomMessage { RoomName = $"{d}room", Username = $"{d}username", Message = $"{d}message" } };
+                    EventBus.Raise(roomMessageReceived);
+                    @event = roomMessageReceived;
+                    break;
+                case EventType.Noop:
+                    var noop = new NoopEvent();
+                    EventBus.Raise(noop);
+                    @event = noop;
+                    break;
+                default:
+                    throw new SlskdException($"Event type {eventType} is an enum member but is not handled.  Please submit an issue on GitHub.");
+            }
+
             return StatusCode(201, @event);
         }
         catch (Exception ex)

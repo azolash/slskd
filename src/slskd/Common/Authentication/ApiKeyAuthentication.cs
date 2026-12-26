@@ -1,20 +1,36 @@
-﻿// <copyright file="ApiKeyAuthentication.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+﻿// <copyright file="ApiKeyAuthentication.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace slskd.Authentication
@@ -24,7 +40,7 @@ namespace slskd.Authentication
     using System.Text.Encodings.Web;
     using System.Threading.Tasks;
     using Microsoft.AspNetCore.Authentication;
-    using Microsoft.Extensions.Logging;
+    using Serilog;
 
     /// <summary>
     ///     API key authentication.
@@ -51,7 +67,7 @@ namespace slskd.Authentication
         /// <param name="urlEncoder">A url encoder.</param>
         public ApiKeyAuthenticationHandler(
             IOptionsMonitor<ApiKeyAuthenticationOptions> apiKeyOptionsMonitor,
-            ISecurityService securityService,
+            SecurityService securityService,
             ILoggerFactory logger,
             UrlEncoder urlEncoder)
             : base(apiKeyOptionsMonitor, logger, urlEncoder)
@@ -59,7 +75,8 @@ namespace slskd.Authentication
             Security = securityService;
         }
 
-        private ISecurityService Security { get; }
+        private ILogger Log { get; } = Serilog.Log.ForContext<ApiKeyAuthenticationHandler>();
+        private SecurityService Security { get; }
 
         /// <summary>
         ///     Authenticates via API key.
@@ -78,14 +95,15 @@ namespace slskd.Authentication
             {
                 var key = Security.AuthenticateWithApiKey(headerKeyValue, Request.HttpContext.Connection.RemoteIpAddress);
 
-                var identity = new GenericIdentity(key.Name);
-                var principal = new GenericPrincipal(identity, new[] { key.Role.ToString() });
+                var identity = new GenericIdentity($"key:{key.Name}");
+                var principal = new GenericPrincipal(identity, [key.Role.ToString()]);
                 var ticket = new AuthenticationTicket(principal, new AuthenticationProperties(), ApiKeyAuthentication.AuthenticationScheme);
 
                 return AuthenticateResult.Success(ticket);
             }
             catch (Exception ex)
             {
+                Log.Warning("Unauthorized request from IP address {IP}: {Message}", Request.HttpContext.Connection.RemoteIpAddress, ex.Message);
                 return AuthenticateResult.Fail(ex);
             }
         }

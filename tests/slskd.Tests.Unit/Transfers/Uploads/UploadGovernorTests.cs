@@ -1,4 +1,4 @@
-﻿namespace slskd.Tests.Unit.Transfers.Uploads
+namespace slskd.Tests.Unit.Transfers.Uploads
 {
     using System.Collections.Generic;
     using System.Threading;
@@ -30,12 +30,15 @@
         {
             var options = new Options()
             {
-                Groups = new Options.GroupsOptions()
+                Transfers = new Options.TransfersOptions
                 {
-                    UserDefined = new Dictionary<string, Options.GroupsOptions.UserDefinedOptions>()
+                    Groups = new Options.TransfersOptions.GroupsOptions()
                     {
-                        { group1, new Options.GroupsOptions.UserDefinedOptions() },
-                        { group2, new Options.GroupsOptions.UserDefinedOptions() },
+                        UserDefined = new Dictionary<string, Options.TransfersOptions.GroupsOptions.UserDefinedOptions>()
+                        {
+                            { group1, new Options.TransfersOptions.GroupsOptions.UserDefinedOptions() },
+                            { group2, new Options.TransfersOptions.GroupsOptions.UserDefinedOptions() },
+                        }
                     }
                 }
             };
@@ -199,12 +202,15 @@
             {
                 var options = new Options()
                 {
-                    Groups = new Options.GroupsOptions()
+                    Transfers = new Options.TransfersOptions
                     {
-                        UserDefined = new Dictionary<string, Options.GroupsOptions.UserDefinedOptions>()
-                    {
-                        { group, new Options.GroupsOptions.UserDefinedOptions() },
-                    }
+                        Groups = new Options.TransfersOptions.GroupsOptions()
+                        {
+                            UserDefined = new Dictionary<string, Options.TransfersOptions.GroupsOptions.UserDefinedOptions>()
+                            {
+                                { group, new Options.TransfersOptions.GroupsOptions.UserDefinedOptions() },
+                            }
+                        }
                     }
                 };
 

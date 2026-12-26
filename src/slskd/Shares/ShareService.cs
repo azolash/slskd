@@ -1,18 +1,33 @@
-// <copyright file="ShareService.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="ShareService.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -173,7 +188,9 @@ namespace slskd.Shares
                 directories.TryAdd(directory, new Directory(directory));
             }
 
-            var files = repositories.SelectMany(r => r.ListFiles(prefix, includeFullPath: true));
+            var files = repositories.SelectMany(r => r.ListFiles(
+                parentDirectory: prefix,
+                includeFullPath: true)); // includes the full *masked* filename; directory and file name and extension. not the local filename.
 
             var groups = files
                 .GroupBy(file => file.Filename.GetNormalizedDirectoryName())
@@ -263,9 +280,12 @@ namespace slskd.Shares
         /// </summary>
         /// <param name="directory">The directory for which the contents are to be listed.</param>
         /// <returns>The contents of the directory.</returns>
+        /// <exception cref="ArgumentException">Thrown if the specified directory is null, empty, or consists of only whitespace.</exception>
         public Task<Directory> ListDirectoryAsync(string directory)
         {
-            var files = AllRepositories.SelectMany(r => r.ListFiles(directory));
+            ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+
+            var files = AllRepositories.SelectMany(r => r.ListFiles(directory, includeFullPath: false));
 
             return Task.FromResult(new Directory(directory, files));
         }
@@ -343,10 +363,11 @@ namespace slskd.Shares
         ///     Searches the cache for the specified <paramref name="query"/> and returns the matching files.
         /// </summary>
         /// <param name="query">The query for which to search.</param>
+        /// <param name="limit">An optional row limit.</param>
         /// <returns>The matching files.</returns>
-        public Task<IEnumerable<File>> SearchAsync(SearchQuery query)
+        public Task<IEnumerable<File>> SearchAsync(SearchQuery query, int? limit = null)
         {
-            var results = AllRepositories.SelectMany(r => r.Search(query));
+            var results = AllRepositories.SelectMany(r => r.Search(query, limit));
 
             return Task.FromResult(results);
         }
@@ -373,7 +394,11 @@ namespace slskd.Shares
                 await Scanner.ScanAsync(Local.Host.Shares, OptionsMonitor.CurrentValue.Shares, Local.Repository);
 
                 Log.Debug("Backing up shared file cache database...");
-                Local.Repository.BackupTo(ShareRepositoryFactory.CreateFromHostBackup(Local.Host.Name));
+                using (var backupRepository = ShareRepositoryFactory.CreateFromHostBackup(Local.Host.Name))
+                {
+                    Local.Repository.BackupTo(backupRepository);
+                }
+
                 Log.Debug("Shared file cache database backup complete");
 
                 Log.Debug("Recomputing share statistics...");
@@ -425,7 +450,7 @@ namespace slskd.Shares
                 {
                     Log.Information("Share cache StorageMode is 'Memory'. Attempting to load from backup...");
 
-                    var backupRepository = ShareRepositoryFactory.CreateFromHostBackup(Local.Host.Name);
+                    using var backupRepository = ShareRepositoryFactory.CreateFromHostBackup(Local.Host.Name);
 
                     if (backupRepository.TryValidate(out _))
                     {
@@ -453,7 +478,7 @@ namespace slskd.Shares
                     {
                         Log.Warning("Share cache is missing, corrupt, or is out of date. Attempting to load from backup...");
 
-                        var backupRepository = ShareRepositoryFactory.CreateFromHostBackup(Local.Host.Name);
+                        using var backupRepository = ShareRepositoryFactory.CreateFromHostBackup(Local.Host.Name);
 
                         if (backupRepository.TryValidate(out _))
                         {

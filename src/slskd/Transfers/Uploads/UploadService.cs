@@ -1,18 +1,33 @@
-﻿// <copyright file="UploadService.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="UploadService.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -30,6 +45,7 @@ namespace slskd.Transfers.Uploads
     using System.Threading;
     using System.Threading.Tasks;
     using Microsoft.EntityFrameworkCore;
+    using Microsoft.EntityFrameworkCore.Query;
     using Serilog;
     using slskd.Events;
     using slskd.Relay;
@@ -54,7 +70,7 @@ namespace slskd.Transfers.Uploads
         /// <summary>
         ///     Adds the specified <paramref name="transfer"/>. Supersedes any existing record for the same file and username.
         /// </summary>
-        /// <remarks>This should generally not be called; use <see cref="EnqueueAsync(string, string)"/> instead.</remarks>
+        /// <remarks>This should generally not be called; use <see cref="EnqueueAsync(string, string, CancellationToken)"/> instead.</remarks>
         /// <param name="transfer"></param>
         void AddOrSupersede(Transfer transfer);
 
@@ -63,42 +79,42 @@ namespace slskd.Transfers.Uploads
         /// </summary>
         /// <param name="username">The username of the requesting user.</param>
         /// <param name="filename">The local filename of the requested file.</param>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>The operation context.</returns>
-        Task<Transfer> EnqueueAsync(string username, string filename);
+        Task<Transfer> EnqueueAsync(string username, string filename, CancellationToken cancellationToken = default);
 
         /// <summary>
         ///     Uploads the specified enqueued <paramref name="transfer"/> to the requesting user.
         /// </summary>
         /// <param name="transfer">The Transfer to upload.</param>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>The operation context.</returns>
         /// <exception cref="ArgumentNullException">Thrown if the specified Transfer is null.</exception>
         /// <exception cref="TransferNotFoundException">Thrown if the specified Transfer ID can't be found in the database.</exception>
         /// <exception cref="InvalidOperationException">Thrown if the specified Transfer is not in the Queued | Locally state.</exception>
         /// <exception cref="DuplicateTransferException">Thrown if an upload matching the username and filename is already tracked by Soulseek.NET.</exception>
         /// <exception cref="NotFoundException">Thrown if the specified file can't be found on disk.</exception>
-        Task<Transfer> UploadAsync(Transfer transfer);
+        Task<Transfer> UploadAsync(Transfer transfer, CancellationToken cancellationToken = default);
 
         /// <summary>
-        ///     Finds a single upload matching the specified <paramref name="expression"/>.
+        ///     Finds a single upload matching the specified <paramref name="id"/>.
         /// </summary>
-        /// <param name="expression">The expression to use to match uploads.</param>
+        /// <param name="id">The unique identifier of the upload.</param>
         /// <returns>The found transfer, or default if not found.</returns>
-        Transfer Find(Expression<Func<Transfer, bool>> expression);
+        Transfer Find(Guid id);
 
         /// <summary>
-        ///     Returns a summary of the uploads matching the specified <paramref name="expression"/>. This can be expensive;
-        ///     consider caching.
+        ///     Gets upload statistics for the specified <paramref name="username"/>.
         /// </summary>
-        /// <param name="expression">The expression used to select uploads for summarization.</param>
-        /// <returns>
-        ///     The generated summary, including the number of files and total size in bytes.
-        /// </returns>
-        (int Files, long Bytes) Summarize(Expression<Func<Transfer, bool>> expression);
+        /// <param name="username">The username of the user.</param>
+        /// <param name="utcNow">An optional timestamp representing the current time in UTC.</param>
+        /// <returns>The gathered statistics.</returns>
+        UserUploadStatistics GetUserStatistics(string username, DateTime? utcNow = null);
 
         /// <summary>
-        ///     Returns a list of all uploads matching the optional <paramref name="expression"/>.
+        ///     Returns a list of all uploads matching the specified <paramref name="expression"/>.
         /// </summary>
-        /// <param name="expression">An optional expression used to match uploads.</param>
+        /// <param name="expression">An expression used to match uploads.</param>
         /// <param name="includeRemoved">A value indicating whether to include uploads that have been removed previously.</param>
         /// <returns>The list of uploads matching the specified expression, or all uploads if no expression is specified.</returns>
         List<Transfer> List(Expression<Func<Transfer, bool>> expression, bool includeRemoved);
@@ -107,16 +123,34 @@ namespace slskd.Transfers.Uploads
         ///     Removes <see cref="TransferStates.Completed"/> uploads older than the specified <paramref name="age"/>.
         /// </summary>
         /// <param name="age">The age after which uploads are eligible for pruning, in minutes.</param>
-        /// <param name="stateHasFlag">An optional, additional state by which uploads are filtered for pruning.</param>
+        /// <param name="states">One or more states by which uploads are filtered for pruning.</param>
         /// <returns>The number of pruned uploads.</returns>
-        int Prune(int age, TransferStates stateHasFlag = TransferStates.Completed);
+        int Prune(int age, params TransferStates[] states);
 
         /// <summary>
-        ///     Removes the upload matching the specified <paramref name="id"/>.
+        ///     Returns a list of all uploads matching the specified <paramref name="query"/>, projected to type <typeparamref name="TResult"/>.
+        /// </summary>
+        /// <typeparam name="TResult">The Type of the returned projection.</typeparam>
+        /// <param name="query">The query expression.</param>
+        /// <param name="includeRemoved">A value indicating whether to include uploads that have been removed previously.</param>
+        /// <returns>The list of uploads matching the specified query.</returns>
+        List<TResult> Query<TResult>(Func<IQueryable<Transfer>, IQueryable<TResult>> query, bool includeRemoved = false);
+
+        /// <summary>
+        ///     Removes the completed upload matching the specified <paramref name="id"/>.
         /// </summary>
         /// <remarks>This is a soft delete; the record is retained for historical retrieval.</remarks>
         /// <param name="id">The unique identifier of the upload.</param>
-        void Remove(Guid id);
+        /// <returns>A value indicating whether the record was removed.</returns>
+        bool Remove(Guid id);
+
+        /// <summary>
+        ///     Removes all completed uploads matching the specified <paramref name="expression"/>.
+        /// </summary>
+        /// <remarks>This is a soft delete; the record is retained for historical retrieval.</remarks>
+        /// <param name="expression">The expression used to match uploads.</param>
+        /// <returns>The number of records removed.</returns>
+        int Remove(Expression<Func<Transfer, bool>> expression);
 
         /// <summary>
         ///     Cancels the upload matching the specified <paramref name="id"/>, if it is in progress.
@@ -124,6 +158,20 @@ namespace slskd.Transfers.Uploads
         /// <param name="id">The unique identifier for the upload.</param>
         /// <returns>A value indicating whether the upload was successfully cancelled.</returns>
         bool TryCancel(Guid id);
+
+        /// <summary>
+        ///     Fails the upload matching the specified <paramref name="id"/> with the specified <paramref name="exception"/>,
+        ///     and sets the final state accordingly.
+        /// </summary>
+        /// <remarks>
+        ///     This method is designed to be idempotent, meaning subsequent calls for a given transfer shouldn't change
+        ///     the EndedAt or Exception properties if they have already been set. If the transfer State already includes
+        ///     the terminal Completed flag, it is unchanged.
+        /// </remarks>
+        /// <param name="id">The unique identifier for the upload.</param>
+        /// <param name="exception">The exception that caused the failure.</param>
+        /// <returns>A value indicating whether the upload was successfully failed.</returns>
+        bool TryFail(Guid id, Exception exception);
 
         /// <summary>
         ///     Synchronously updates the specified <paramref name="transfer"/>.
@@ -158,6 +206,8 @@ namespace slskd.Transfers.Uploads
 
             Governor = new UploadGovernor(userService, optionsMonitor);
             Queue = new UploadQueue(userService, optionsMonitor);
+
+            Clock.EveryFiveSeconds += (_, _) => Task.Run(() => EmitMetrics());
         }
 
         /// <summary>
@@ -185,7 +235,7 @@ namespace slskd.Transfers.Uploads
         /// <summary>
         ///     Adds the specified <paramref name="transfer"/>. Supersedes any existing record for the same file and username.
         /// </summary>
-        /// <remarks>This should generally not be called; use <see cref="EnqueueAsync(string, string)"/> instead.</remarks>
+        /// <remarks>This should generally not be called; use <see cref="EnqueueAsync(string, string, CancellationToken)"/> instead.</remarks>
         /// <param name="transfer"></param>
         public void AddOrSupersede(Transfer transfer)
         {
@@ -212,20 +262,23 @@ namespace slskd.Transfers.Uploads
         ///     Uploads the specified enqueued <paramref name="transfer"/> to the requesting user.
         /// </summary>
         /// <param name="transfer">The Transfer to upload.</param>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>The operation context.</returns>
         /// <exception cref="ArgumentNullException">Thrown if the specified Transfer is null.</exception>
         /// <exception cref="TransferNotFoundException">Thrown if the specified Transfer ID can't be found in the database.</exception>
         /// <exception cref="InvalidOperationException">Thrown if the specified Transfer is not in the Queued | Locally state.</exception>
         /// <exception cref="DuplicateTransferException">Thrown if an upload matching the username and filename is already tracked by Soulseek.NET.</exception>
         /// <exception cref="NotFoundException">Thrown if the specified file can't be found on disk.</exception>
-        public async Task<Transfer> UploadAsync(Transfer transfer)
+        public async Task<Transfer> UploadAsync(Transfer transfer, CancellationToken cancellationToken = default)
         {
-            var cts = new CancellationTokenSource();
+            var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var syncRoot = new SemaphoreSlim(1, 1);
 
             string host = default;
             string localFilename = default;
             long localFileLength = default;
+            var stateHistory = new List<TransferStates>();
+            DateTime lastReportedAverageSpeed = default;
 
             var lockName = $"{nameof(UploadAsync)}:{transfer.Username}:{transfer.Filename}";
 
@@ -254,7 +307,7 @@ namespace slskd.Transfers.Uploads
                     we're not using DbContext and tracked changes here because we don't want to hold a connection
                     open for the duration of the upload
                 */
-                transfer = Find(t => t.Id == transfer.Id)
+                transfer = Find(transfer.Id)
                     ?? throw new TransferNotFoundException($"Transfer with ID {transfer.Id} not found");
 
                 if (transfer.State != (TransferStates.Queued | TransferStates.Locally))
@@ -309,6 +362,25 @@ namespace slskd.Transfers.Uploads
 
                         transfer = transfer.WithSoulseekTransfer(args.Transfer);
 
+                        Telemetry.Metrics.Update(() =>
+                        {
+                            if (!TransferStateCategories.Queued.Contains(args.PreviousState) && TransferStateCategories.Queued.Contains(transfer.State))
+                            {
+                                Telemetry.Metrics.Transfers.Uploads.Queued.Files.Inc(1);
+                                Telemetry.Metrics.Transfers.Uploads.Queued.Bytes.Inc(transfer.Size);
+                            }
+
+                            if (!TransferStateCategories.InProgress.Contains(args.PreviousState) && TransferStateCategories.InProgress.Contains(transfer.State))
+                            {
+                                Telemetry.Metrics.Transfers.Uploads.Queued.Files.Dec(1);
+                                Telemetry.Metrics.Transfers.Uploads.Queued.Bytes.Dec(transfer.Size);
+                                Telemetry.Metrics.Transfers.Uploads.InProgress.Files.Inc(1);
+                                Telemetry.Metrics.Transfers.Uploads.InProgress.Bytes.Inc(transfer.Size);
+                            }
+                        }, cancellationToken);
+
+                        stateHistory.Add(transfer.State);
+
                         // todo: broadcast
                         SynchronizedUpdate(transfer, semaphore: syncRoot, cancellationToken: cts.Token);
                     },
@@ -336,6 +408,21 @@ namespace slskd.Transfers.Uploads
                                     context.Transfers.Where(t => t.Id == transfer.Id).ExecuteUpdate(setter => setter
                                         .SetProperty(t => t.BytesTransferred, transfer.BytesTransferred)
                                         .SetProperty(t => t.AverageSpeed, transfer.AverageSpeed));
+
+                                    // progress is reported at 4x the speed (250ms) that the transfer's average speed is calculated (1000ms)
+                                    // the transfer's speed is also zero until it has enough data to compute the EMA, so throw both
+                                    // repeated and zero values out
+                                    var now = DateTime.UtcNow;
+
+                                    if (transfer.AverageSpeed > 0 && now >= lastReportedAverageSpeed.AddMilliseconds(1000))
+                                    {
+                                        Telemetry.Metrics.Update(() =>
+                                        {
+                                            Telemetry.Metrics.Transfers.Uploads.InProgress.CurrentAverageSpeed.Update(transfer.AverageSpeed);
+                                        }, cancellationToken);
+
+                                        lastReportedAverageSpeed = now;
+                                    }
                                 }
                                 finally
                                 {
@@ -352,14 +439,14 @@ namespace slskd.Transfers.Uploads
                     disposeInputStreamOnCompletion: true, // note: don't set this to false!
                     governor: (tx, req, ct) => Governor.GetBytesAsync(tx.Username, req, ct),
                     reporter: (tx, att, grant, act) => Governor.ReturnBytes(tx.Username, att, grant, act),
-                    slotAwaiter: (tx, ct) => Queue.AwaitStartAsync(tx.Username, tx.Filename),
-                    slotReleased: (tx) => Queue.Complete(tx.Username, tx.Filename));
+                    slotAwaiter: (tx, ct) => Queue.AwaitStartAsync(transfer, ct),
+                    slotReleased: (tx) => Queue.Complete(transfer));
 
                 // register the cancellation token
                 CancellationTokens.TryAdd(transfer.Id, cts);
 
                 // add the transfer to the UploadQueue so that it can become eligible for selection
-                Queue.Enqueue(transfer.Username, transfer.Filename);
+                Queue.Enqueue(transfer);
                 transfer.EnqueuedAt = DateTime.UtcNow;
                 SynchronizedUpdate(transfer, semaphore: syncRoot, cancellationToken: cts.Token);
 
@@ -408,6 +495,13 @@ namespace slskd.Transfers.Uploads
                 // todo: broadcast
                 SynchronizedUpdate(transfer, semaphore: syncRoot, cancellationToken: CancellationToken.None);
 
+                Telemetry.Metrics.Update(() =>
+                {
+                    Telemetry.Metrics.Transfers.Uploads.Completed.Succeeded.Inc(1);
+                    Telemetry.Metrics.Transfers.Uploads.Completed.Bytes.Inc(transfer.BytesTransferred);
+                    Telemetry.Metrics.Transfers.Uploads.Completed.AverageSpeed.Observe(transfer.AverageSpeed);
+                }, cancellationToken);
+
                 EventBus.Raise(new UploadFileCompleteEvent
                 {
                     Timestamp = transfer.EndedAt.Value,
@@ -418,31 +512,33 @@ namespace slskd.Transfers.Uploads
 
                 return transfer;
             }
-            catch (NotFoundException)
+            catch (NotFoundException ex)
             {
-                transfer.EndedAt = DateTime.Now;
-                transfer.Exception = "File could not be found";
-                transfer.State = TransferStates.Completed | TransferStates.Aborted;
+                Log.Error(ex, "Upload of {Filename} to user {Username} failed: {Message}", transfer.Filename, transfer.Username, ex.Message);
 
                 SynchronizedUpdate(transfer, semaphore: syncRoot, cancellationToken: CancellationToken.None);
+                TryFail(transfer.Id, "File could not be found", TransferStates.Completed | TransferStates.Aborted);
+
+                // todo: broadcast transfer state to a hub
+                Telemetry.Metrics.Update(() =>
+                {
+                    Telemetry.Metrics.Transfers.Uploads.Completed.Failed.Inc(1);
+                }, cancellationToken);
 
                 throw;
             }
             catch (Exception ex) when (ex is OperationCanceledException || ex is TimeoutException)
             {
-                transfer.EndedAt = DateTime.UtcNow;
-                transfer.Exception = ex.Message;
-                transfer.State = TransferStates.Completed;
+                Log.Error(ex, "Upload of {Filename} to user {Username} failed: {Message}", transfer.Filename, transfer.Username, ex.Message);
 
-                transfer.State |= ex switch
-                {
-                    OperationCanceledException => TransferStates.Cancelled,
-                    TimeoutException => TransferStates.TimedOut,
-                    _ => TransferStates.Errored,
-                };
-
-                // todo: broadcast
                 SynchronizedUpdate(transfer, semaphore: syncRoot, cancellationToken: CancellationToken.None);
+                TryFail(transfer.Id, exception: ex);
+
+                // todo: broadcast transfer state to a hub
+                Telemetry.Metrics.Update(() =>
+                {
+                    Telemetry.Metrics.Transfers.Uploads.Completed.Failed.Inc(1);
+                }, cancellationToken);
 
                 throw;
             }
@@ -450,17 +546,41 @@ namespace slskd.Transfers.Uploads
             {
                 Log.Error(ex, "Upload of {Filename} to user {Username} failed: {Message}", transfer.Filename, transfer.Username, ex.Message);
 
-                transfer.EndedAt = DateTime.UtcNow;
-                transfer.Exception = ex.Message;
-                transfer.State = TransferStates.Completed | TransferStates.Errored;
-
-                // todo: broadcast
                 SynchronizedUpdate(transfer, semaphore: syncRoot, cancellationToken: CancellationToken.None);
+                TryFail(transfer.Id, exception: ex);
+
+                // todo: broadcast transfer state to a hub
+                Telemetry.Metrics.Update(() =>
+                {
+                    Telemetry.Metrics.Transfers.Uploads.Completed.Failed.Inc(1);
+                }, cancellationToken);
 
                 throw;
             }
             finally
             {
+                Log.Debug("Upload of {Filename} to user {Username} completed with states: {@States}", FileSafety.GetFileNameSafely(transfer.Filename), transfer.Username, stateHistory);
+
+                // figure out the most recent state that was either InProgress or Queued so that we can decrement the count and bytes
+                // for transfers that succeed this will be InProgress, for transfers that never started this will be Queued (cancelled or something)
+                // state will almost certainly transition to errored or completed before we get here, so we can't just take the last state
+                var mostRecentQueuedOrInProgressState = stateHistory
+                    .LastOrDefault(s => TransferStateCategories.InProgress.Contains(s) || TransferStateCategories.Queued.Contains(s));
+
+                Telemetry.Metrics.Update(() =>
+                {
+                    if (TransferStateCategories.InProgress.Contains(mostRecentQueuedOrInProgressState) && Telemetry.Metrics.Transfers.Uploads.InProgress.Files.Value > 0)
+                    {
+                        Telemetry.Metrics.Transfers.Uploads.InProgress.Files.Dec(1);
+                        Telemetry.Metrics.Transfers.Uploads.InProgress.Bytes.Dec(transfer.Size);
+                    }
+                    else if (TransferStateCategories.Queued.Contains(mostRecentQueuedOrInProgressState) && Telemetry.Metrics.Transfers.Uploads.Queued.Files.Value > 0)
+                    {
+                        Telemetry.Metrics.Transfers.Uploads.Queued.Files.Dec(1);
+                        Telemetry.Metrics.Transfers.Uploads.Queued.Bytes.Dec(transfer.Size);
+                    }
+                }, cancellationToken);
+
                 if (host != Program.LocalHostName)
                 {
                     try
@@ -478,17 +598,18 @@ namespace slskd.Transfers.Uploads
                     Locks.TryRemove(lockName, out _);
                     Log.Debug("Released lock {LockName}", lockName);
 
-                    CancellationTokens.TryRemove(transfer.Id, out _);
+                    CancellationTokens.TryRemove(transfer.Id, out var registeredCts);
+                    registeredCts?.TryDispose();
+                    cts?.TryDispose();
 
                     // if for some reason this logic exits without the slotReleased delegate and Complete() being invoked,
                     // the file will get stuck in the queue and prevent any further uploads to the user. be extra cautious
                     // and ensure it gets removed
-                    Queue.TryComplete(username: transfer.Username, filename: transfer.Filename);
+                    Queue.TryComplete(transfer);
                 }
                 catch (Exception ex)
                 {
                     Log.Error(ex, "Failed to finalize upload of {Filename} to {Username}: {Message}", transfer.Filename, transfer.Username, ex.Message);
-                    throw;
                 }
             }
         }
@@ -498,8 +619,9 @@ namespace slskd.Transfers.Uploads
         /// </summary>
         /// <param name="username">The username of the requesting user.</param>
         /// <param name="filename">The local filename of the requested file.</param>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>The operation context.</returns>
-        public async Task<Transfer> EnqueueAsync(string username, string filename)
+        public async Task<Transfer> EnqueueAsync(string username, string filename, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrEmpty(username))
             {
@@ -595,7 +717,6 @@ namespace slskd.Transfers.Uploads
                     Direction = TransferDirection.Upload,
                     Filename = filename, // important! use the remote filename
                     Size = localFileLength,
-                    StartOffset = 0, // potentially updated later during handshaking
                     RequestedAt = DateTime.UtcNow,
                     State = TransferStates.Queued | TransferStates.Locally,
                 };
@@ -651,25 +772,11 @@ namespace slskd.Transfers.Uploads
                     */
                     Log.Error(task.Exception, "Task for upload of {Filename} to {Username} did not complete successfully: {Error}", filename, username, task.Exception.Message);
 
-                    try
+                    if (!TryFail(id, task.Exception))
                     {
-                        var transfer = Find(t => t.Id == id);
-
-                        if (transfer is not null)
-                        {
-                            transfer.EndedAt ??= DateTime.UtcNow;
-                            transfer.Exception ??= task.Exception.Message;
-                            transfer.State = TransferStates.Completed | transfer.State;
-
-                            Update(transfer);
-                        }
+                        Log.Error(task.Exception, "Failed to clean up transfer {Id} after failed execution: {Message}", id, task.Exception.Message);
                     }
-                    catch (Exception ex)
-                    {
-                        Log.Error(ex, "Failed to clean up transfer {Id} after failed execution: {Message}", id, ex.Message);
-                        throw;
-                    }
-                });
+                }, cancellationToken);
 
                 return transfer;
             }
@@ -677,22 +784,9 @@ namespace slskd.Transfers.Uploads
             {
                 Log.Error(ex, "Failed to enqueue upload of {Filename} to {Username}: {Message}", filename, username, ex.Message);
 
-                try
+                if (!TryFail(id, exception: ex))
                 {
-                    var transfer = Find(t => t.Id == id);
-
-                    if (transfer is not null)
-                    {
-                        transfer.EndedAt ??= DateTime.UtcNow;
-                        transfer.Exception ??= ex.Message;
-                        transfer.State = TransferStates.Completed | transfer.State;
-
-                        Update(transfer);
-                    }
-                }
-                catch (Exception innerEx)
-                {
-                    Log.Error(innerEx, "Failed to clean up transfer {Id} after failed enqueue: {Message}", id, innerEx.Message);
+                    Log.Error(ex, "Failed to clean up transfer {Id} after failed enqueue: {Message}", id, ex.Message);
                     throw;
                 }
 
@@ -708,20 +802,15 @@ namespace slskd.Transfers.Uploads
         }
 
         /// <summary>
-        ///     Finds a single upload matching the specified <paramref name="expression"/>.
+        ///     Finds a single upload matching the specified <paramref name="id"/>.
         /// </summary>
-        /// <param name="expression">The expression to use to match uploads.</param>
+        /// <param name="id">The unique identifier of the upload.</param>
         /// <returns>The found transfer, or default if not found.</returns>
-        public Transfer Find(Expression<Func<Transfer, bool>> expression)
+        public Transfer Find(Guid id)
         {
             try
             {
-                using var context = ContextFactory.CreateDbContext();
-
-                return context.Transfers
-                    .AsNoTracking()
-                    .Where(t => t.Direction == TransferDirection.Upload)
-                    .Where(expression).FirstOrDefault();
+                return Query(q => q.Where(t => t.Id == id), includeRemoved: true).SingleOrDefault();
             }
             catch (Exception ex)
             {
@@ -731,49 +820,9 @@ namespace slskd.Transfers.Uploads
         }
 
         /// <summary>
-        ///     Returns a summary of the uploads matching the specified <paramref name="expression"/>. This can be expensive;
-        ///     consider caching.
+        ///     Returns a list of all uploads matching the specified <paramref name="expression"/>.
         /// </summary>
-        /// <param name="expression">The expression used to select uploads for summarization.</param>
-        /// <returns>
-        ///     The generated summary, including the number of files and total size in bytes.
-        /// </returns>
-        public (int Files, long Bytes) Summarize(Expression<Func<Transfer, bool>> expression)
-        {
-            expression ??= t => true;
-
-            try
-            {
-                using var context = ContextFactory.CreateDbContext();
-
-                var query = context.Transfers
-                    .AsNoTracking()
-                    .Where(t => t.Direction == TransferDirection.Upload)
-                    .Where(expression)
-                    .GroupBy(t => true) // https://stackoverflow.com/a/25489456: The GroupBy(x => true) statement places all items into a single group. The Select statement the allows operations against each group.
-                    .Select(t => new
-                    {
-                        Files = t.Count(),
-                        Bytes = t.Sum(x => x.Size),
-                    });
-
-                Log.Verbose("{Method} SQL: {@Query}", nameof(Summarize), query.ToQueryString());
-
-                var stats = query.FirstOrDefault();
-
-                return (stats?.Files ?? 0, stats?.Bytes ?? 0);
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "Failed to list uploads: {Message}", ex.Message);
-                throw;
-            }
-        }
-
-        /// <summary>
-        ///     Returns a list of all uploads matching the optional <paramref name="expression"/>.
-        /// </summary>
-        /// <param name="expression">An optional expression used to match uploads.</param>
+        /// <param name="expression">An expression used to match uploads.</param>
         /// <param name="includeRemoved">A value indicating whether to include uploads that have been removed previously.</param>
         /// <returns>The list of uploads matching the specified expression, or all uploads if no expression is specified.</returns>
         public List<Transfer> List(Expression<Func<Transfer, bool>> expression, bool includeRemoved)
@@ -782,14 +831,7 @@ namespace slskd.Transfers.Uploads
 
             try
             {
-                using var context = ContextFactory.CreateDbContext();
-
-                return context.Transfers
-                    .AsNoTracking()
-                    .Where(t => t.Direction == TransferDirection.Upload)
-                    .Where(t => !t.Removed || includeRemoved)
-                    .Where(expression)
-                    .ToList();
+                return Query(q => q.Where(expression), includeRemoved);
             }
             catch (Exception ex)
             {
@@ -799,16 +841,58 @@ namespace slskd.Transfers.Uploads
         }
 
         /// <summary>
+        ///     Returns a list of all uploads matching the specified <paramref name="query"/>, projected to type <typeparamref name="TResult"/>.
+        /// </summary>
+        /// <typeparam name="TResult">The Type of the returned projection.</typeparam>
+        /// <param name="query">The query expression.</param>
+        /// <param name="includeRemoved">A value indicating whether to include uploads that have been removed previously.</param>
+        /// <returns>The list of uploads matching the specified query.</returns>
+        public List<TResult> Query<TResult>(Func<IQueryable<Transfer>, IQueryable<TResult>> query, bool includeRemoved = false)
+        {
+            ArgumentNullException.ThrowIfNull(query);
+
+            try
+            {
+                using var context = ContextFactory.CreateDbContext();
+
+                var transfers = context.Transfers
+                    .AsNoTracking()
+                    .Where(t => t.Direction == TransferDirection.Upload);
+
+                if (!includeRemoved)
+                {
+                    transfers = transfers.Where(t => !t.Removed);
+                }
+
+                var result = query(transfers);
+
+                if (result.Provider is not IAsyncQueryProvider)
+                {
+                    throw new InvalidOperationException("Query must be fully translatable to SQL; in-memory evaluation is not allowed (remove any AsEnumerable() present in the query)");
+                }
+
+                return result.ToList();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to execute upload queury: {Message}", ex.Message);
+                throw;
+            }
+        }
+
+        /// <summary>
         ///     Removes <see cref="TransferStates.Completed"/> uploads older than the specified <paramref name="age"/>.
         /// </summary>
         /// <param name="age">The age after which uploads are eligible for pruning, in minutes.</param>
-        /// <param name="stateHasFlag">An optional, additional state by which uploads are filtered for pruning.</param>
+        /// <param name="states">One or more states by which uploads are filtered for pruning.</param>
         /// <returns>The number of pruned uploads.</returns>
-        public int Prune(int age, TransferStates stateHasFlag = TransferStates.Completed)
+        public int Prune(int age, params TransferStates[] states)
         {
-            if (!stateHasFlag.HasFlag(TransferStates.Completed))
+            var statesSet = new HashSet<int>(states.Select(s => (int)s));
+
+            if (!statesSet.All(s => ((TransferStates)s).HasFlag(TransferStates.Completed)))
             {
-                throw new ArgumentException($"State must include {TransferStates.Completed}", nameof(stateHasFlag));
+                throw new ArgumentException($"Each state must include {TransferStates.Completed}", nameof(states));
             }
 
             try
@@ -817,23 +901,16 @@ namespace slskd.Transfers.Uploads
 
                 var cutoffDateTime = DateTime.UtcNow.AddMinutes(-age);
 
-                var expired = context.Transfers
+                var pruned = context.Transfers
                     .Where(t => t.Direction == TransferDirection.Upload)
                     .Where(t => !t.Removed)
                     .Where(t => t.EndedAt.HasValue && t.EndedAt.Value < cutoffDateTime)
-                    .Where(t => t.State.HasFlag(stateHasFlag))
-                    .ToList();
-
-                foreach (var tx in expired)
-                {
-                    tx.Removed = true;
-                }
-
-                var pruned = context.SaveChanges();
+                    .Where(t => statesSet.Contains((int)t.State))
+                    .ExecuteUpdate(r => r.SetProperty(c => c.Removed, true));
 
                 if (pruned > 0)
                 {
-                    Log.Debug("Pruned {Count} expired uploads with state {State}", pruned, stateHasFlag);
+                    Log.Debug("Pruned {Count} expired uploads with states {States}", pruned, statesSet);
                 }
 
                 return pruned;
@@ -846,38 +923,40 @@ namespace slskd.Transfers.Uploads
         }
 
         /// <summary>
-        ///     Removes the upload matching the specified <paramref name="id"/>.
+        ///     Removes the completed upload matching the specified <paramref name="id"/>.
         /// </summary>
         /// <remarks>This is a soft delete; the record is retained for historical retrieval.</remarks>
         /// <param name="id">The unique identifier of the upload.</param>
-        public void Remove(Guid id)
+        /// <returns>A value indicating whether the record was removed.</returns>
+        public bool Remove(Guid id)
+        {
+            return Remove(t => t.Id == id) > 0;
+        }
+
+        /// <summary>
+        ///     Removes all completed uploads matching the specified <paramref name="expression"/>.
+        /// </summary>
+        /// <remarks>This is a soft delete; the record is retained for historical retrieval.</remarks>
+        /// <param name="expression">The expression used to match uploads.</param>
+        /// <returns>The number of records removed.</returns>
+        public int Remove(Expression<Func<Transfer, bool>> expression)
         {
             try
             {
                 using var context = ContextFactory.CreateDbContext();
 
-                var transfer = context.Transfers
+                var count = context.Transfers
                     .Where(t => t.Direction == TransferDirection.Upload)
-                    .Where(t => t.Id == id)
-                    .FirstOrDefault();
+                    .Where(t => TransferStateCategories.Completed.Contains(t.State))
+                    .Where(expression)
+                    .ExecuteUpdate(r => r.SetProperty(c => c.Removed, true));
 
-                if (transfer == default)
-                {
-                    throw new NotFoundException($"No upload matching id ${id}");
-                }
-
-                if (!transfer.State.HasFlag(TransferStates.Completed))
-                {
-                    throw new InvalidOperationException($"Invalid attempt to remove an upload before it is complete");
-                }
-
-                transfer.Removed = true;
-
-                context.SaveChanges();
+                Log.Debug("Removed {Count} uploads by expression", count);
+                return count;
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Failed to remove upload {Id}: {Message}", id, ex.Message);
+                Log.Error(ex, "Failed to remove uploads by expression: {Message}", ex.Message);
                 throw;
             }
         }
@@ -891,11 +970,36 @@ namespace slskd.Transfers.Uploads
         {
             if (CancellationTokens.TryRemove(id, out var cts))
             {
-                cts.Cancel();
+                cts.Cancel(swallowObjectDisposedException: true);
                 return true;
             }
 
             return false;
+        }
+
+        /// <summary>
+        ///     Fails the upload matching the specified <paramref name="id"/> with the specified <paramref name="exception"/>,
+        ///     and sets the final state accordingly.
+        /// </summary>
+        /// <remarks>
+        ///     This method is designed to be idempotent, meaning subsequent calls for a given transfer shouldn't change
+        ///     the EndedAt or Exception properties if they have already been set. If the transfer State already includes
+        ///     the terminal Completed flag, it is unchanged.
+        /// </remarks>
+        /// <param name="id">The unique identifier for the upload.</param>
+        /// <param name="exception">The exception that caused the failure.</param>
+        /// <returns>A value indicating whether the upload was successfully failed.</returns>
+        public bool TryFail(Guid id, Exception exception)
+        {
+            var state = exception switch
+            {
+                NotFoundException => TransferStates.Aborted,
+                OperationCanceledException => TransferStates.Cancelled,
+                TimeoutException => TransferStates.TimedOut,
+                _ => TransferStates.Errored,
+            };
+
+            return TryFail(id, exception.Message, state);
         }
 
         /// <summary>
@@ -908,6 +1012,138 @@ namespace slskd.Transfers.Uploads
 
             context.Update(transfer);
             context.SaveChanges();
+        }
+
+        /// <summary>
+        ///     Gets upload statistics for the specified <paramref name="username"/>.
+        /// </summary>
+        /// <param name="username">The username of the user.</param>
+        /// <param name="utcNow">An optional timestamp representing the current time in UTC.</param>
+        /// <returns>The gathered statistics.</returns>
+        public UserUploadStatistics GetUserStatistics(string username, DateTime? utcNow = null)
+        {
+            utcNow ??= DateTime.UtcNow;
+            var dailyCutoff = utcNow.Value.AddDays(-1);
+            var weeklyCutoff = utcNow.Value.AddDays(-7);
+
+            using var context = ContextFactory.CreateDbContext();
+
+            var failedStates = TransferStateCategories.Failed.ToList();
+            var successState = TransferStates.Completed | TransferStates.Succeeded;
+
+            var stats = context.Transfers
+                .AsNoTracking()
+                .Where(t => t.Username == username)
+                .Where(t => t.Direction == TransferDirection.Upload)
+                .Where(t => t.EndedAt == null || t.StartedAt >= weeklyCutoff)
+                .GroupBy(t => 1) // aggregate everything into one row
+                .Select(g => new UserUploadStatistics
+                {
+                    QueuedFiles = g.Count(t => t.EndedAt == null),
+                    QueuedBytes = g.Where(t => t.EndedAt == null).Sum(t => (long?)t.Size) ?? 0,
+
+                    // note: this generates some funky json_each() expression under the hood; it's an EF optimization
+                    // that helps with optimization of query plans. i've tried expanding this out to force an IN
+                    // and there's either no difference, or there's a slight improvement with the json_each method.
+                    WeeklyFailedFiles = g.Count(t => t.StartedAt >= weeklyCutoff && failedStates.Contains(t.State)),
+
+                    WeeklySucceededFiles = g.Count(t => t.StartedAt >= weeklyCutoff && t.State == successState),
+                    WeeklySucceededBytes = g.Where(t => t.StartedAt >= weeklyCutoff && t.State == successState)
+                        .Sum(t => (long?)t.Size) ?? 0,
+
+                    DailyFailedFiles = g.Count(t => t.StartedAt >= dailyCutoff && failedStates.Contains(t.State)),
+
+                    DailySucceededFiles = g.Count(t => t.StartedAt >= dailyCutoff && t.State == successState),
+                    DailySucceededBytes = g.Where(t => t.StartedAt >= dailyCutoff && t.State == successState)
+                        .Sum(t => (long?)t.Size) ?? 0,
+                })
+                .FirstOrDefault();
+
+            return stats ?? new UserUploadStatistics();
+        }
+
+        protected virtual void EmitMetrics()
+        {
+            void EmitQueuedMetrics()
+            {
+                var queued = Client.Uploads.Where(u => u.State.HasFlag(TransferStates.Queued));
+
+                Telemetry.Metrics.Transfers.Uploads.Queued.Users
+                    .Set(queued.Select(u => u.Username).Distinct().Count());
+
+                Telemetry.Metrics.Transfers.Uploads.Queued.Files
+                    .Set(queued.Count());
+
+                Telemetry.Metrics.Transfers.Uploads.Queued.Bytes
+                    .Set(queued.Sum(q => q.Size));
+            }
+
+            void EmitInProgressMetrics()
+            {
+                var inProgress = Client.Uploads.Where(u => u.State == TransferStates.InProgress);
+
+                Telemetry.Metrics.Transfers.Uploads.InProgress.Users
+                    .Set(inProgress.Select(u => u.Username).Distinct().Count());
+
+                Telemetry.Metrics.Transfers.Uploads.InProgress.Files
+                    .Set(inProgress.Count());
+
+                Telemetry.Metrics.Transfers.Uploads.InProgress.Bytes
+                    .Set(inProgress.Sum(u => u.Size));
+
+                if (inProgress.Any())
+                {
+                    Telemetry.Metrics.Transfers.Uploads.InProgress.CurrentTotalSpeed
+                        .Update(inProgress.Sum(u => u.AverageSpeed));
+
+                    Telemetry.Metrics.Transfers.Uploads.InProgress.CurrentAverageSpeed
+                        .Update(inProgress.Any() ? inProgress.Average(u => u.AverageSpeed) : 0);
+                }
+                else
+                {
+                    Telemetry.Metrics.Transfers.Uploads.InProgress.CurrentTotalSpeed.Reset();
+                    Telemetry.Metrics.Transfers.Uploads.InProgress.CurrentAverageSpeed.Reset();
+                }
+            }
+
+            Telemetry.Metrics.Update(() =>
+            {
+                EmitQueuedMetrics();
+                EmitInProgressMetrics();
+            });
+        }
+
+        private bool TryFail(Guid id, string exception, TransferStates state)
+        {
+            var t = Find(id);
+
+            if (t is null)
+            {
+                return false;
+            }
+
+            t.EndedAt ??= DateTime.UtcNow;
+
+            // Soulseek.NET will include the filename and username in some messages; this is useful for many things but not tracking
+            // exceptions in a database. when we encounter one of these, drop the first segment.
+            var m = exception;
+            t.Exception ??= m.Contains(':') ? m.Substring(m.IndexOf(':') + 1).Trim() : m;
+
+            if (!t.State.HasFlag(TransferStates.Completed))
+            {
+                t.State = TransferStates.Completed | state;
+            }
+
+            try
+            {
+                Update(t);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to update database: {Message}", ex.Message);
+                return false;
+            }
         }
 
         /// <summary>

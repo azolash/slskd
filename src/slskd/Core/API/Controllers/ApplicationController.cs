@@ -1,18 +1,33 @@
-﻿// <copyright file="ApplicationController.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="ApplicationController.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -27,6 +42,7 @@ namespace slskd.Core.API
     using Microsoft.AspNetCore.Mvc;
     using Microsoft.Extensions.Hosting;
     using Serilog;
+    using slskd.Authentication;
 
     /// <summary>
     ///     Application.
@@ -42,17 +58,20 @@ namespace slskd.Core.API
             IHostApplicationLifetime lifetime,
             IApplication application,
             IOptionsMonitor<Options> optionsMonitor,
+            OptionsAtStartup optionsAtStartup,
             IStateMonitor<State> applicationStateMonitor)
         {
             Lifetime = lifetime;
             Application = application;
             OptionsMonitor = optionsMonitor;
+            OptionsAtStartup = optionsAtStartup;
             ApplicationStateMonitor = applicationStateMonitor;
         }
 
         private IApplication Application { get; }
         private IStateMonitor<State> ApplicationStateMonitor { get; }
         private IOptionsMonitor<Options> OptionsMonitor { get; }
+        private OptionsAtStartup OptionsAtStartup { get; }
         private IHostApplicationLifetime Lifetime { get; }
         private ILogger Log { get; } = Serilog.Log.ForContext<ApplicationController>();
 
@@ -75,7 +94,7 @@ namespace slskd.Core.API
         [Authorize(Policy = AuthPolicy.JwtOnly, Roles = AuthRole.AdministratorOnly)]
         public IActionResult Shutdown()
         {
-            Program.MasterCancellationTokenSource.Cancel();
+            Program.MasterCancellationTokenSource.Cancel(swallowObjectDisposedException: true);
             Lifetime.StopApplication();
 
             Task.Run(async () =>
@@ -95,7 +114,7 @@ namespace slskd.Core.API
         [Authorize(Policy = AuthPolicy.JwtOnly, Roles = AuthRole.AdministratorOnly)]
         public IActionResult Restart()
         {
-            Program.MasterCancellationTokenSource.Cancel();
+            Program.MasterCancellationTokenSource.Cancel(swallowObjectDisposedException: true);
             Process.Start(Process.GetCurrentProcess().MainModule.FileName, Environment.CommandLine);
             Lifetime.StopApplication();
 
@@ -118,11 +137,16 @@ namespace slskd.Core.API
         /// </summary>
         /// <returns></returns>
         [HttpGet("version/latest")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.Any)]
         public async Task<IActionResult> CheckVersion([FromQuery] bool forceCheck = false)
         {
             if (forceCheck)
             {
+                if (!User.IsInRole(nameof(Role.ReadWrite)) && !User.IsInRole(nameof(Role.Administrator)))
+                {
+                    return Forbid();
+                }
+
                 await Application.CheckVersionAsync();
             }
 
@@ -133,8 +157,9 @@ namespace slskd.Core.API
         ///     Forces garbage collection.
         /// </summary>
         /// <returns></returns>
+        [ApiExplorerSettings(IgnoreApi = true)]
         [HttpPost("gc")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.AdministratorOnly)]
         public IActionResult CollectGarbage()
         {
             Application.CollectGarbage();
@@ -142,18 +167,9 @@ namespace slskd.Core.API
             return Ok();
         }
 
-        [HttpGet("dump")]
-        [Authorize(Policy = AuthPolicy.Any)]
-        public async Task<IActionResult> DumpMemory()
-        {
-            using var dumper = new Dumper();
-            var file = await dumper.DumpAsync();
-
-            return PhysicalFile(file, "application/octet-stream", "slskd.dmp");
-        }
-
+        [ApiExplorerSettings(IgnoreApi = true)]
         [HttpPost("loopback")]
-        [Authorize(Policy = AuthPolicy.Any)]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
         public IActionResult Loopback([FromBody] object body)
         {
             Log.Information("Loopback POST: {Body}", body);

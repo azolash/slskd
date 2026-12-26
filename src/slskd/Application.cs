@@ -1,18 +1,33 @@
-﻿// <copyright file="Application.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+﻿// <copyright file="Application.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -47,6 +62,7 @@ namespace slskd
     using slskd.Relay;
     using slskd.Search;
     using slskd.Shares;
+    using slskd.Telemetry;
     using slskd.Transfers;
     using slskd.Users;
     using Soulseek;
@@ -78,9 +94,16 @@ namespace slskd
         /// <summary>
         ///     The name of the blacklisted user group.
         /// </summary>
+        [Obsolete("use IsBlacklisted instead")]
         public const string BlacklistedGroup = "blacklisted";
 
         private static readonly string ApplicationShutdownTransferExceptionMessage = "Application shut down";
+
+#pragma warning disable SA1306 // Field names should begin with lower-case letter
+        private static int EnqueueQueueDepth = 0;
+        private static double CurrentEnqueueLatency = 0;
+        private static int IncomingSearchRequestQueueDepth = 0;
+#pragma warning restore SA1306 // Field names should begin with lower-case letter
 
         public Application(
             OptionsAtStartup optionsAtStartup,
@@ -89,7 +112,7 @@ namespace slskd
             ISoulseekClient soulseekClient,
             FileService fileService,
             ConnectionWatchdog connectionWatchdog,
-            ITransferService transferService,
+            TransferService transferService,
             IBrowseTracker browseTracker,
             IRoomService roomService,
             IUserService userService,
@@ -99,30 +122,37 @@ namespace slskd
             IPushbulletService pushbulletService,
             IRelayService relayService,
             IHubContext<ApplicationHub> applicationHub,
-            IHubContext<LogsHub> logHub)
+            IHubContext<LogsHub> logHub,
+            EventBus eventBus)
         {
             Console.CancelKeyPress += (_, args) =>
             {
                 ShuttingDown = true;
-                Program.MasterCancellationTokenSource.Cancel();
+                Program.MasterCancellationTokenSource.Cancel(swallowObjectDisposedException: true);
                 Log.Warning("Received SIGINT");
             };
 
             foreach (var signal in new[] { PosixSignal.SIGINT, PosixSignal.SIGQUIT, PosixSignal.SIGTERM })
             {
-                PosixSignalRegistration.Create(signal, context =>
+                PosixSignals.Add(PosixSignalRegistration.Create(signal, context =>
                 {
                     ShuttingDown = true;
-                    Program.MasterCancellationTokenSource.Cancel();
+                    Program.MasterCancellationTokenSource.Cancel(swallowObjectDisposedException: true);
                     Log.Fatal("Received {Signal}", signal);
                     Environment.Exit(1);
-                });
+                }));
             }
 
             OptionsAtStartup = optionsAtStartup;
 
             OptionsMonitor = optionsMonitor;
             OptionsMonitor.OnChange(async options => await OptionsMonitor_OnChange(options));
+
+            EventBus = eventBus;
+
+            IncomingSearchRequestSemaphore = new SemaphoreSlim(
+                initialCount: OptionsAtStartup.Throttling.Search.Incoming.Concurrency,
+                maxCount: OptionsAtStartup.Throttling.Search.Incoming.Concurrency);
 
             PreviousOptions = OptionsMonitor.CurrentValue;
 
@@ -195,6 +225,7 @@ namespace slskd
             ConnectionWatchdog = connectionWatchdog;
 
             Clock.EveryMinute += Clock_EveryMinute;
+            Clock.EveryThirtySeconds += Clock_EveryThirtySeconds;
             Clock.EveryFiveMinutes += Clock_EveryFiveMinutes;
             Clock.EveryThirtyMinutes += Clock_EveryThirtyMinutes;
             Clock.EveryHour += Clock_EveryHour;
@@ -206,6 +237,7 @@ namespace slskd
         public static bool IsShuttingDown => Environment.HasShutdownStarted || ShuttingDown;
 
         private static bool ShuttingDown { get; set; } = false;
+        private static List<PosixSignalRegistration> PosixSignals { get; } = [];
 
         private ISoulseekClient Client { get; set; }
         private FileService Files { get; }
@@ -219,14 +251,17 @@ namespace slskd
         private OptionsAtStartup OptionsAtStartup { get; set; }
         private IOptionsMonitor<Options> OptionsMonitor { get; set; }
         private SemaphoreSlim OptionsSyncRoot { get; } = new SemaphoreSlim(1, 1);
-        private SemaphoreSlim EnqueueRequestRateLimiter { get; } = new SemaphoreSlim(20, 20);
+        private SemaphoreSlim GlobalEnqueueSemaphore { get; } = new SemaphoreSlim(10, 10);
+        private SemaphoreSlim UserEnqueueSemaphoreSyncRoot { get; } = new SemaphoreSlim(1, 1);
+        private ConcurrentDictionary<string, SemaphoreSlim> UserEnqueueSemaphores { get; } = new ConcurrentDictionary<string, SemaphoreSlim>();
         private Options PreviousOptions { get; set; }
         private IPushbulletService Pushbullet { get; }
         private DateTime SharesRefreshStarted { get; set; }
         private IManagedState<State> State { get; }
-        private ITransferService Transfers { get; init; }
+        private TransferService Transfers { get; init; }
         private IHubContext<ApplicationHub> ApplicationHub { get; set; }
         private IHubContext<LogsHub> LogHub { get; set; }
+        private EventBus EventBus { get; }
         private IUserService Users { get; set; }
         private IShareService Shares { get; set; }
         private ISearchService Search { get; set; }
@@ -236,6 +271,7 @@ namespace slskd
         private IReadOnlyList<Guid> ActiveDownloadIdsAtPreviousShutdown { get; set; } = [];
         private Options.FlagsOptions Flags { get; set; }
         private IReadOnlyList<string> ExcludedSearchPhrases { get; set; } = [];
+        private SemaphoreSlim IncomingSearchRequestSemaphore { get; set; }
 
         public void CollectGarbage()
         {
@@ -311,7 +347,7 @@ namespace slskd
             // records to be updated if the application has started to shut down so that we can do this cleanup and properly
             // disposition them as having failed due to an application shutdown, instead of some random exception thrown while
             // things are being disposed.
-            var activeUploads = Transfers.Uploads.List(t => t.EndedAt == null || !t.State.HasFlag(TransferStates.Completed), includeRemoved: true);
+            var activeUploads = Transfers.Uploads.List(t => t.EndedAt == null || !TransferStateCategories.Completed.Contains(t.State), includeRemoved: true);
 
             foreach (var upload in activeUploads)
             {
@@ -322,7 +358,7 @@ namespace slskd
                 Transfers.Uploads.Update(upload);
             }
 
-            var activeDownloads = Transfers.Downloads.List(t => t.EndedAt == null || !t.State.HasFlag(TransferStates.Completed), includeRemoved: true);
+            var activeDownloads = Transfers.Downloads.List(t => t.EndedAt == null || !TransferStateCategories.Completed.Contains(t.State), includeRemoved: true);
 
             foreach (var download in activeDownloads)
             {
@@ -383,7 +419,15 @@ namespace slskd
             // os-specific keepalive is configured for long-lived connections for the server and distributed parent/children
             var serverOptions = connectionOptions.With(
                 inactivityTimeout: -1, // don't disconnect due to inactivity
-                configureSocket: socket => ConfigureSocketKeepaliveOptions(socket, OptionsAtStartup.Soulseek.Connection));
+                configureSocket: socket =>
+                {
+                    ConfigureSocketKeepaliveOptions(socket, OptionsAtStartup.Soulseek.Connection);
+
+                    if (OptionsAtStartup.Soulseek.Connection.Mtu.HasValue)
+                    {
+                        ConfigureSocketMtu(socket, OptionsAtStartup.Soulseek.Connection.Mtu.Value);
+                    }
+                });
 
             var distributedOptions = connectionOptions.With(
                 writeQueueSize: OptionsAtStartup.Soulseek.Connection.Buffer.WriteQueue, // write queue set to keep distributed children from impacting performance
@@ -402,8 +446,8 @@ namespace slskd
                 distributedChildLimit: OptionsAtStartup.Soulseek.DistributedNetwork.ChildLimit,
                 enableDistributedNetwork: !OptionsAtStartup.Soulseek.DistributedNetwork.Disabled,
                 acceptDistributedChildren: !OptionsAtStartup.Soulseek.DistributedNetwork.DisableChildren,
-                maximumUploadSpeed: OptionsAtStartup.Global.Upload.SpeedLimit,
-                maximumDownloadSpeed: OptionsAtStartup.Global.Download.SpeedLimit,
+                maximumUploadSpeed: OptionsAtStartup.Transfers.Upload.SpeedLimit,
+                maximumDownloadSpeed: OptionsAtStartup.Transfers.Download.SpeedLimit,
                 autoAcknowledgePrivateMessages: false,
                 acceptPrivateRoomInvitations: true,
                 serverConnectionOptions: serverOptions,
@@ -516,7 +560,7 @@ namespace slskd
             {
                 socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
 
-                if (OperatingSystem.IsWindows() && OptionsAtStartup.Flags.LegacyWindowsTcpKeepalive)
+                if (System.OperatingSystem.IsWindows() && OptionsAtStartup.Flags.LegacyWindowsTcpKeepalive)
                 {
                     return;
                 }
@@ -533,23 +577,121 @@ namespace slskd
             }
         }
 
-        // todo: consider moving this somewhere else; it's pretty long and complicated
-        private async Task EnqueueDownload(string username, IPEndPoint endpoint, string filename)
+        private void ConfigureSocketMtu(Socket socket, int mtu)
         {
-            var stopwatch = new Stopwatch();
-            var decisionStopwatch = new Stopwatch();
+            /*
+                limits the size of the packets sent and received on this connection to the given MTU. there's no per-socket MTU setting,
+                so this is done by setting TCP_MAXSEG to the MTU minus the IPv4 and TCP headers (20 bytes each)
 
-            await EnqueueRequestRateLimiter.WaitAsync();
+                Windows is skipped because it only supports reading TCP_MAXSEG, not setting it
+                see: https://learn.microsoft.com/en-us/windows/win32/winsock/ipproto-tcp-socket-options
+                and: https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-getsockopt
+            */
+            if (!(System.OperatingSystem.IsLinux() || System.OperatingSystem.IsMacOS() || System.OperatingSystem.IsFreeBSD()))
+            {
+                return;
+            }
 
             try
             {
-                stopwatch.Start();
+                const int IPPROTO_TCP = 6;
+                const int TCP_MAXSEG = 2;
+                const int IPV4_AND_TCP_HEADER_SIZE = 40;
 
+                socket.SetRawSocketOption(IPPROTO_TCP, TCP_MAXSEG, BitConverter.GetBytes(mtu - IPV4_AND_TCP_HEADER_SIZE));
+            }
+            catch (SocketException ex)
+            {
+                Log.Warning("Failed to set the MTU of the server connection to {MTU}: {Message}", mtu, ex.Message);
+            }
+        }
+
+        private async Task EnqueueDownload(string username, IPEndPoint endpoint, string filename)
+        {
+            Metrics.Enqueue.RequestsReceived.Inc(1);
+
+            // it shouldn't be possible for us to be sharing any such files, as share paths are required to be absolute and rooted
+            // if someone is requesting a file like this, something is either really wrong, or they are a bad actor
+            if (FileSafety.ContainsTraversalSegments(filename))
+            {
+                Log.Warning("Suspicious attempt from user {Username} to enqueue a file containing unsafe path segments (one or more of path traversal characters '.' and '..'). Requested file: {File}", username, filename);
+                throw new DownloadEnqueueException("File not shared.");
+            }
+
+            /*
+                circuit breaker/failsafe:
+
+                if it would take longer than three minutes to process this request based on the number of waiting requests
+                and the average processing latency, reject the request automatically to alleviate pressure on the system.
+
+                the requesting client will almost certainly consider any file for which it hasn't gotten confirmation
+                in over a minute to be failed, over 3 minutes is a safety buffer.
+            */
+            if (EnqueueQueueDepth * CurrentEnqueueLatency > 180_000)
+            {
+                Metrics.Enqueue.RequestsDropped.Inc(1);
+                throw new DownloadEnqueueException("Overwhelmed with requests; try again later.");
+            }
+
+            var stopwatch = new Stopwatch();
+            var decisionStopwatch = new Stopwatch();
+
+            SemaphoreSlim userSemaphore = null;
+            Task userSemaphoreWaitTask;
+            bool userSemaphoreAcquired = false;
+
+            bool enqueueRequestsSemaphoreAcquired = false;
+
+            try
+            {
                 if (Users.IsBlacklisted(username, endpoint.Address))
                 {
                     Log.Information("Rejected enqueue request for blacklisted user {Username} ({IP})", username, endpoint.Address);
                     throw new DownloadEnqueueException("File not shared.");
                 }
+
+                /*
+                    for limits to work properly (and to help alleviate strain from the db, make incoming requests 'fair' among competing users),
+                    we need to ensure that we process only one request per user at a time.
+
+                    it's important that we obtain the user semaphore FIRST (before the global semaphore) to prevent one user
+                    from monopolizing the request queue; users must 'go to the back of the line' for each request
+
+                    hopefully this process takes < 10ms on most systems, but on low-spec systems with high traffic, this
+                    round-robin approach helps guarantee the best QoS for peers
+                */
+                Interlocked.Increment(ref EnqueueQueueDepth); // any request waiting on any semaphore counts
+
+                try
+                {
+                    // obtain exclusive access over the user dictionary. if this blocks it'll only be for a few ns
+                    // we should also only be holding it for a few ns per request
+                    await UserEnqueueSemaphoreSyncRoot.WaitAsync();
+
+                    try
+                    {
+                        // get the user's semaphore and START waiting; if we wait we'll tie up the sync root
+                        userSemaphore = UserEnqueueSemaphores.GetOrAdd(username, new SemaphoreSlim(initialCount: 1, maxCount: 1));
+                        userSemaphoreWaitTask = userSemaphore.WaitAsync();
+                    }
+                    finally
+                    {
+                        UserEnqueueSemaphoreSyncRoot.Release();
+                    }
+
+                    await userSemaphoreWaitTask;
+                    userSemaphoreAcquired = true;
+
+                    await GlobalEnqueueSemaphore.WaitAsync();
+                    enqueueRequestsSemaphoreAcquired = true;
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref EnqueueQueueDepth);
+                    Metrics.Enqueue.CurrentQueueDepth.Set(EnqueueQueueDepth);
+                }
+
+                stopwatch.Start();
 
                 // in order to properly determine if the requested file would exceed any limits, we need to know the size of the file
                 // it helps, too, that this will tell us whether the file is even shared.
@@ -580,27 +722,27 @@ namespace slskd
                 }
 
                 // we'll fall back to global limits for any limit that isn't set at the group level
-                var global = Options.Global.Limits;
+                var global = Options.Transfers.Upload.Limits;
 
                 // resolve the limits for this user's group.
-                Options.LimitsOptions limits;
+                Options.TransfersOptions.LimitsOptions limits;
 
-                if (Options.Groups.UserDefined.TryGetValue(group, out var userDefinedOptions))
+                if (Options.Transfers.Groups.UserDefined.TryGetValue(group, out var userDefinedOptions))
                 {
-                    limits = userDefinedOptions.Limits;
+                    limits = userDefinedOptions.Upload.Limits;
                 }
                 else
                 {
                     limits = group switch
                     {
-                        DefaultGroup => Options.Groups.Default.Limits,
-                        LeecherGroup => Options.Groups.Leechers.Limits,
-                        _ => Options.Groups.Default.Limits, // that's weird! we'll just go with defaults..
+                        DefaultGroup => Options.Transfers.Groups.Default.Upload.Limits,
+                        LeecherGroup => Options.Transfers.Groups.Leechers.Upload.Limits,
+                        _ => Options.Transfers.Groups.Default.Upload.Limits, // that's weird! we'll just go with defaults..
                     };
                 }
 
-                bool IsNull(Options.LimitsOptions.Limits lim, Options.LimitsOptions.Limits global)
-                    => (lim is null && global is null) || ((lim?.Files ?? global?.Files ?? lim?.Megabytes ?? global?.Megabytes ?? lim.Failures ?? global.Failures) is null);
+                bool IsNull(Options.TransfersOptions.LimitsOptions.Limits lim, Options.TransfersOptions.LimitsOptions.Limits global)
+                    => (lim is null && global is null) || ((lim?.Files ?? global?.Files ?? lim?.Megabytes ?? global?.Megabytes ?? lim?.Failures ?? global?.Failures) is null);
 
                 /*
                  * we have limits set, so now we have to fetch the data and compare to see if any would be hit if we allow this transfer to be enqueued.
@@ -610,45 +752,48 @@ namespace slskd
                  * 3) that did not end due to an error (state includes errored, exception column is set)
                 */
                 (bool Files, bool Megabytes) OverLimits(
-                    (int Files, long Bytes) stats,
-                    Options.LimitsOptions.Limits options,
-                    Options.LimitsOptions.Limits defaults,
+                    int files,
+                    long bytes,
+                    Options.TransfersOptions.LimitsOptions.Limits options,
+                    Options.TransfersOptions.LimitsOptions.Limits defaults,
                     long size)
                 {
-                    var files = false;
-                    var megabytes = false;
+                    var filesOver = false;
+                    var megabytesOver = false;
                     var byteLimitInMegabytes = options?.Megabytes ?? defaults?.Megabytes;
 
-                    if (byteLimitInMegabytes is not null && (stats.Bytes + size) > (byteLimitInMegabytes * 1000L * 1000L))
+                    if (byteLimitInMegabytes is not null && (bytes + size) > (byteLimitInMegabytes * 1000L * 1000L))
                     {
-                        Log.Debug("Projected bytes {Bytes} exceeds limit {Limit}", stats.Bytes + size, byteLimitInMegabytes * 1000L * 1000L);
-                        megabytes = true;
+                        Log.Debug("Projected bytes {Bytes} exceeds limit {Limit}", bytes + size, byteLimitInMegabytes * 1000L * 1000L);
+                        megabytesOver = true;
                     }
 
                     var fileLimit = options?.Files ?? defaults?.Files;
 
-                    if (fileLimit is not null && (stats.Files + 1) > fileLimit)
+                    if (fileLimit is not null && (files + 1) > fileLimit)
                     {
-                        Log.Debug("Projected file count {Files} exceeds limit {Limit}", stats.Files + 1, fileLimit);
-                        files = true;
+                        Log.Debug("Projected file count {Files} exceeds limit {Limit}", files + 1, fileLimit);
+                        filesOver = true;
                     }
 
-                    return (files, megabytes);
+                    return (filesOver, megabytesOver);
                 }
 
                 decisionStopwatch.Start();
+
+                var stats = Transfers.Uploads.GetUserStatistics(username, DateTime.UtcNow);
 
                 // start with the queue, since that should contain the fewest files and should be the least expensive to check
                 // "queued" includes both queued and in progress; records with a null EndedAt property, which is guaranteed to be set
                 // for terminal transfers.
                 if (!IsNull(limits?.Queued, global?.Queued))
                 {
-                    var queued = Transfers.Uploads.Summarize(
-                        expression: t => t.Username == username && t.EndedAt == null);
-
-                    Log.Debug("Fetched queue stats: files: {Files}, bytes: {Bytes} ({Time}ms)", queued.Files, queued.Bytes, decisionStopwatch.ElapsedMilliseconds);
-
-                    var over = OverLimits(queued, limits?.Queued, global?.Queued, resolved.Size);
+                    var over = OverLimits(
+                        files: stats.QueuedFiles,
+                        bytes: stats.QueuedBytes,
+                        options: limits?.Queued,
+                        defaults: global?.Queued,
+                        size: resolved.Size);
 
                     if (over.Files || over.Megabytes)
                     {
@@ -667,35 +812,20 @@ namespace slskd
                 // * that were not errored
                 if (!IsNull(limits?.Weekly, global?.Weekly))
                 {
-                    var erroredState = TransferStates.Completed | TransferStates.Errored;
-                    var cutoffDateTime = DateTime.UtcNow.AddDays(-7);
-
-                    var failures = Transfers.Uploads.Summarize(
-                        expression: t =>
-                            t.Username == username
-                            && t.StartedAt >= cutoffDateTime
-                            && (t.State.HasFlag(erroredState) || t.Exception != null));
-
-                    Log.Debug("Fetched weekly failures: {Failures} ({Time}ms)", failures.Files, decisionStopwatch.ElapsedMilliseconds);
-
                     var failureLimit = limits?.Weekly?.Failures ?? global?.Weekly?.Failures;
 
-                    if (failureLimit is not null && failures.Files >= failureLimit)
+                    if (failureLimit is not null && stats.WeeklyFailedFiles >= failureLimit)
                     {
                         Log.Information("Rejected enqueue request for user {Username}: Weekly failure limit met or exceeded", username);
                         throw new DownloadEnqueueException("Too many failed transfers this week");
                     }
 
-                    var weekly = Transfers.Uploads.Summarize(
-                        expression: t =>
-                            t.Username == username
-                            && t.StartedAt >= cutoffDateTime
-                            && !t.State.HasFlag(erroredState)
-                            && t.Exception == null);
-
-                    Log.Debug("Fetched weekly stats: files: {Files}, bytes: {Bytes} ({Time}ms)", weekly.Files, weekly.Bytes, decisionStopwatch.ElapsedMilliseconds);
-
-                    var over = OverLimits(weekly, limits?.Weekly, global?.Weekly, resolved.Size);
+                    var over = OverLimits(
+                        files: stats.WeeklySucceededFiles,
+                        bytes: stats.WeeklySucceededBytes,
+                        options: limits?.Weekly,
+                        defaults: global?.Weekly,
+                        size: resolved.Size);
 
                     if (over.Files || over.Megabytes)
                     {
@@ -708,35 +838,20 @@ namespace slskd
                 // of the previous 7.
                 if (!IsNull(limits?.Daily, global?.Daily))
                 {
-                    var erroredState = TransferStates.Completed | TransferStates.Errored;
-                    var cutoffDateTime = DateTime.UtcNow.AddDays(-1);
-
-                    var failures = Transfers.Uploads.Summarize(
-                        expression: t =>
-                            t.Username == username
-                            && t.StartedAt >= cutoffDateTime
-                            && (t.State.HasFlag(erroredState) || t.Exception != null));
-
-                    Log.Debug("Fetched daily failures: {Failures} ({Time}ms)", failures.Files, decisionStopwatch.ElapsedMilliseconds);
-
                     var failureLimit = limits?.Daily?.Failures ?? global?.Daily?.Failures;
 
-                    if (failureLimit is not null && failures.Files >= failureLimit)
+                    if (failureLimit is not null && stats.DailyFailedFiles >= failureLimit)
                     {
                         Log.Information("Rejected enqueue request for user {Username}: Daily failure limit met or exceeded", username);
                         throw new DownloadEnqueueException("Too many failed transfers today");
                     }
 
-                    var daily = Transfers.Uploads.Summarize(
-                        expression: t =>
-                            t.Username == username
-                            && t.StartedAt >= cutoffDateTime
-                            && !t.State.HasFlag(erroredState)
-                            && t.Exception == null);
-
-                    Log.Debug("Fetched daily stats: files: {Files}, bytes: {Bytes} ({Time}ms)", daily.Files, daily.Bytes, decisionStopwatch.ElapsedMilliseconds);
-
-                    var over = OverLimits(daily, limits?.Daily, global?.Daily, resolved.Size);
+                    var over = OverLimits(
+                        files: stats.DailySucceededFiles,
+                        bytes: stats.DailySucceededBytes,
+                        options: limits?.Daily,
+                        defaults: global?.Daily,
+                        size: resolved.Size);
 
                     if (over.Files || over.Megabytes)
                     {
@@ -745,16 +860,47 @@ namespace slskd
                     }
                 }
 
+                decisionStopwatch.Stop();
+
                 await Transfers.Uploads.EnqueueAsync(username, filename);
+
+                stopwatch.Stop();
+
+                // we only report metrics for successes so that each value is guaranteed to include the enqueue latency
+                Metrics.Enqueue.RequestsAccepted.Inc(1);
+                Metrics.Enqueue.Latency.Observe(stopwatch.ElapsedMilliseconds);
+                Metrics.Enqueue.CurrentLatency.Update(stopwatch.ElapsedMilliseconds);
+
+                Interlocked.Exchange(ref CurrentEnqueueLatency, Metrics.Enqueue.CurrentLatency.Value);
+
+                Log.Information("Enqueue of {Filename} to {Username} completed in {ElapsedOverall}ms, decision made in {ElapsedDecision}ms", filename, username, stopwatch.ElapsedMilliseconds, decisionStopwatch.ElapsedMilliseconds);
+            }
+            catch (DownloadEnqueueException)
+            {
+                Metrics.Enqueue.RequestsRejected.Inc(1);
+                throw;
             }
             finally
             {
-                decisionStopwatch.Stop();
-                stopwatch.Stop();
+                if (decisionStopwatch.IsRunning)
+                {
+                    decisionStopwatch.Stop();
+                }
 
-                EnqueueRequestRateLimiter.Release();
+                // decision latency is reported here so that we can track both successes and failures; they do the same
+                // work so lumping them together gives us the clearest picture
+                Metrics.Enqueue.DecisionLatency.Observe(decisionStopwatch.ElapsedMilliseconds);
+                Metrics.Enqueue.CurrentDecisionLatency.Update(decisionStopwatch.ElapsedMilliseconds);
 
-                Log.Debug("EnqueueDownload for {Username}/{Filename} completed in {ElapsedOverall}ms, decision made in {ElapsedDecision}ms", username, filename, stopwatch.ElapsedMilliseconds, decisionStopwatch.ElapsedMilliseconds);
+                if (userSemaphoreAcquired)
+                {
+                    userSemaphore.Release();
+                }
+
+                if (enqueueRequestsSemaphoreAcquired)
+                {
+                    GlobalEnqueueSemaphore.Release();
+                }
             }
         }
 
@@ -821,6 +967,8 @@ namespace slskd
         {
             ConnectionWatchdog.Stop();
             Log.Information("Connected to the Soulseek server");
+
+            EventBus.Raise(new SoulseekClientConnectedEvent());
         }
 
         private void Client_DiagnosticGenerated(object sender, DiagnosticEventArgs args)
@@ -876,11 +1024,22 @@ namespace slskd
             {
                 Log.Error("Disconnected from the Soulseek server: another client logged in using the same username");
             }
+            else if (args.Exception is VPNClientException)
+            {
+                Log.Error("Disconnected from the Soulseek server; VPN is required and the VPN client has gone down");
+                ConnectionWatchdog.Start();
+            }
             else
             {
                 Log.Error("Disconnected from the Soulseek server: {Message}", args.Exception?.Message ?? args.Message);
                 ConnectionWatchdog.Start();
             }
+
+            EventBus.Raise(new SoulseekClientDisconnectedEvent()
+            {
+                Message = args.Message,
+                Exception = args.Exception,
+            });
         }
 
         private async Task RefreshUserStatistics(bool force = false)
@@ -971,7 +1130,7 @@ namespace slskd
 
             Messaging.Conversations.HandleMessageAsync(args.Username, PrivateMessage.FromEventArgs(args));
 
-            if (Options.Integration.Pushbullet.Enabled && !args.Replayed)
+            if (Options.Integrations.Pushbullet.Enabled && !args.Replayed)
             {
                 _ = Pushbullet.PushAsync($"Private Message from {args.Username}", args.Username, args.Message);
             }
@@ -989,7 +1148,7 @@ namespace slskd
 
             var message = RoomMessage.FromEventArgs(args, DateTime.UtcNow);
 
-            if (Options.Integration.Pushbullet.Enabled && message.Message.Contains(Client.Username))
+            if (Options.Integrations.Pushbullet.Enabled && message.Message.Contains(Client.Username))
             {
                 _ = Pushbullet.PushAsync($"Room Mention by {message.Username} in {message.RoomName}", message.RoomName, message.Message);
             }
@@ -1039,6 +1198,28 @@ namespace slskd
         {
             Metrics.DistributedNetwork.BroadcastLatency.Observe(Client.DistributedNetwork.AverageBroadcastLatency ?? 0);
             Metrics.DistributedNetwork.CurrentBroadcastLatency.Set(Client.DistributedNetwork.AverageBroadcastLatency ?? 0);
+
+            _ = Task.Run(() => CleanupUserEnqueueSemaphoresAsync())
+                .ContinueWith(task => Log.Error(task.Exception, "Failed to clean up user enqueue semaphore(s): {Message}", task.Exception?.Message), TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        private void Clock_EveryThirtySeconds(object sender, ClockEventArgs e)
+        {
+            State.SetValue(state => state with
+            {
+                Health = state.Health with
+                {
+                    Search = state.Health.Search with
+                    {
+                        Incoming = state.Health.Search.Incoming with
+                        {
+                            Latency = Metrics.Search.Incoming.CurrentResponseLatency.Value,
+                            QueueDepth = IncomingSearchRequestQueueDepth,
+                            DropRate = Metrics.Search.Incoming.CurrentRequestDropRate.Count,
+                        },
+                    },
+                },
+            });
         }
 
         private void Clock_EveryFiveMinutes(object sender, ClockEventArgs e)
@@ -1114,28 +1295,39 @@ namespace slskd
                         RecurseSubdirectories = true,
                     };
 
-                    var files = System.IO.Directory.GetFiles(directory, "*", options)
-                        .Select(filename => Files.ResolveFileInfo(filename))
-                        .Where(file => file.LastAccessTimeUtc <= DateTime.UtcNow.AddMinutes(-age.Value));
+                    var fileInfo = new DirectoryInfo(directory)
+                        .EnumerateFiles("*", options)
+                        .Where(file =>
+                        {
+                            try
+                            {
+                                return file.LastWriteTimeUtc <= DateTime.UtcNow.AddMinutes(-age.Value);
+                            }
+                            catch (Exception ex)
+                            {
+                                Log.Warning(ex, "Failed to access file {File} during pruning: {Message}", file.Name, ex.Message);
+                                return false;
+                            }
+                        });
 
-                    Log.Debug("Found {Count} files of need of pruning", files.Count());
+                    int errorCount = 0;
+                    int fileCount = 0;
 
-                    int errors = 0;
-
-                    foreach (var file in files)
+                    foreach (var file in fileInfo)
                     {
                         try
                         {
                             file.Delete();
+                            fileCount++;
                         }
                         catch (Exception ex)
                         {
-                            errors++;
+                            errorCount++;
                             Log.Warning(ex, "Failed to prune file {File}: {Message}", file, ex.Message);
                         }
                     }
 
-                    Log.Debug("Pruning complete. Deleted: {Deleted}, Errors: {Errors}", files.Count() - errors, errors);
+                    Log.Debug("Pruning complete. Deleted: {Deleted}, Errors: {Errors}", fileCount, errorCount);
                 }
                 catch (Exception ex)
                 {
@@ -1151,19 +1343,19 @@ namespace slskd
         {
             var options = OptionsMonitor.CurrentValue.Retention;
 
-            void PruneUpload(int? age, TransferStates state)
+            void PruneUpload(int? age, params TransferStates[] states)
             {
                 if (age.HasValue)
                 {
-                    Transfers.Uploads.Prune(age.Value, TransferStates.Completed | state);
+                    Transfers.Uploads.Prune(age.Value, [.. states.Select(s => TransferStates.Completed | s)]);
                 }
             }
 
-            void PruneDownload(int? age, TransferStates state)
+            void PruneDownload(int? age, params TransferStates[] states)
             {
                 if (age.HasValue)
                 {
-                    Transfers.Downloads.Prune(age.Value, TransferStates.Completed | state);
+                    Transfers.Downloads.Prune(age.Value, [.. states.Select(s => TransferStates.Completed | s)]);
                 }
             }
 
@@ -1171,11 +1363,13 @@ namespace slskd
             {
                 PruneUpload(options.Transfers.Upload.Succeeded, TransferStates.Succeeded);
                 PruneUpload(options.Transfers.Upload.Cancelled, TransferStates.Cancelled);
-                PruneUpload(options.Transfers.Upload.Errored, TransferStates.Errored);
+                PruneUpload(options.Transfers.Upload.Errored, TransferStates.Errored, TransferStates.Aborted, TransferStates.Rejected, TransferStates.TimedOut);
+                PruneUpload(options.Transfers.Upload.Failed, [.. TransferStateCategories.Failed]);
 
                 PruneDownload(options.Transfers.Download.Succeeded, TransferStates.Succeeded);
                 PruneDownload(options.Transfers.Download.Cancelled, TransferStates.Cancelled);
-                PruneDownload(options.Transfers.Download.Errored, TransferStates.Errored);
+                PruneDownload(options.Transfers.Download.Errored, TransferStates.Errored, TransferStates.Aborted, TransferStates.TimedOut);
+                PruneDownload(options.Transfers.Download.Failed, [.. TransferStateCategories.Failed]);
             }
             catch
             {
@@ -1244,12 +1438,32 @@ namespace slskd
 
         private Task<int?> PlaceInQueueResolver(string username, IPEndPoint endpoint, string filename)
         {
+            if (Users.IsBlacklisted(username, endpoint.Address))
+            {
+                Log.Information("Returned no place in queue for blacklisted user {Username} ({IP})", username, endpoint.Address);
+                return Task.FromResult<int?>(null);
+            }
+
             try
             {
-                var place = Transfers.Uploads.Queue.EstimatePosition(username, filename);
+                var upload = Transfers.Uploads.Query(q =>
+                    q
+                        .Where(t => t.Username == username && t.Filename == filename && t.EnqueuedAt != null)
+                        .OrderByDescending(t => t.EnqueuedAt)
+                        .Take(1),
+                    includeRemoved: false)
+                    .FirstOrDefault();
+
+                // transfer might not be in the queue, or might not exist at all
+                if (upload is null)
+                {
+                    return Task.FromResult<int?>(null);
+                }
+
+                var place = Transfers.Uploads.Queue.EstimatePosition(upload);
                 return Task.FromResult((int?)place);
             }
-            catch (NotFoundException)
+            catch (NotFoundException) // transfer is not in the queue
             {
                 return Task.FromResult<int?>(null);
             }
@@ -1270,6 +1484,20 @@ namespace slskd
         /// <returns>A Task resolving an instance of Soulseek.Directory containing the contents of the requested directory.</returns>
         private async Task<IEnumerable<Soulseek.Directory>> DirectoryContentsResponseResolver(string username, IPEndPoint endpoint, int token, string directory)
         {
+            // we shouldn't be sharing any files with these segments because shares are required to be absolute and rooted
+            // if we see this, something has either gone really wrong, or someone is trying something funny
+            if (FileSafety.ContainsTraversalSegments(directory))
+            {
+                Log.Warning("Suspicious attempt from user {Username} to list a directory containing unsafe path segments (one or more of path traversal characters '.' and '..'). Requested file: {File}", username, directory);
+                return [];
+            }
+
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                Log.Debug("Returned empty directory listing for user {Username}; requested directory name was empty", username);
+                return [new Soulseek.Directory(directory)];
+            }
+
             if (Users.IsBlacklisted(username, endpoint.Address))
             {
                 Log.Information("Returned empty directory listing for blacklisted user {Username} ({IP})", username, endpoint.Address);
@@ -1316,7 +1544,7 @@ namespace slskd
 
                 foreach (var (property, fqn, left, right) in diff)
                 {
-                    static bool HasAttribute<T>(PropertyInfo property) => property.CustomAttributes.Any(a => a.AttributeType == typeof(T));
+                    static bool HasAttribute<T>(PropertyInfo property) => property?.CustomAttributes.Any(a => a.AttributeType == typeof(T)) ?? false;
 
                     var requiresRestart = HasAttribute<RequiresRestartAttribute>(property);
                     var requiresReconnect = HasAttribute<RequiresReconnectAttribute>(property);
@@ -1344,8 +1572,15 @@ namespace slskd
                 if (PreviousOptions.Filters.Search.Request.Except(newOptions.Filters.Search.Request).Any()
                     || newOptions.Filters.Search.Request.Except(PreviousOptions.Filters.Search.Request).Any())
                 {
+                    var regexOptions = RegexOptions.Compiled;
+
+                    if (!Flags.CaseSensitiveRegEx)
+                    {
+                        regexOptions |= RegexOptions.IgnoreCase;
+                    }
+
                     CompiledSearchRequestFilters = newOptions.Filters.Search.Request
-                        .Select(f => new Regex(f, RegexOptions.Compiled))
+                        .Select(f => new Regex(f, regexOptions))
                         .ToList()
                         .AsReadOnly();
 
@@ -1361,9 +1596,12 @@ namespace slskd
 
                 // determine whether any Soulseek options changed. if so, we need to construct a patch and invoke ReconfigureOptionsAsync().
                 var slskDiff = PreviousOptions.Soulseek.DiffWith(newOptions.Soulseek);
-                var globalDiff = PreviousOptions.Global.DiffWith(newOptions.Global);
 
-                if (slskDiff.Any() || globalDiff.Any())
+                // determine whether any global upload or download options changed
+                var transfersUploadDiff = PreviousOptions.Transfers.Upload.DiffWith(newOptions.Transfers.Upload);
+                var transfersDownloadDiff = PreviousOptions.Transfers.Download.DiffWith(newOptions.Transfers.Download);
+
+                if (slskDiff.Any() || transfersUploadDiff.Any() || transfersDownloadDiff.Any())
                 {
                     var old = PreviousOptions.Soulseek;
                     var update = newOptions.Soulseek;
@@ -1405,7 +1643,15 @@ namespace slskd
 
                         serverPatch = connectionPatch.With(
                             inactivityTimeout: -1, // don't disconnect due to inactivity
-                            configureSocket: socket => ConfigureSocketKeepaliveOptions(socket, options: connection));
+                            configureSocket: socket =>
+                            {
+                                ConfigureSocketKeepaliveOptions(socket, options: connection);
+
+                                if (connection.Mtu.HasValue)
+                                {
+                                    ConfigureSocketMtu(socket, connection.Mtu.Value);
+                                }
+                            });
 
                         distributedPatch = connectionPatch.With(
                             writeQueueSize: connection.Buffer.WriteQueue, // write queue set to keep distributed children from impacting performance
@@ -1423,8 +1669,8 @@ namespace slskd
                         enableDistributedNetwork: old.DistributedNetwork.Disabled == update.DistributedNetwork.Disabled ? null : !update.DistributedNetwork.Disabled,
                         distributedChildLimit: old.DistributedNetwork.ChildLimit == update.DistributedNetwork.ChildLimit ? null : update.DistributedNetwork.ChildLimit,
                         acceptDistributedChildren: old.DistributedNetwork.DisableChildren == update.DistributedNetwork.DisableChildren ? null : !update.DistributedNetwork.DisableChildren,
-                        maximumUploadSpeed: newOptions.Global.Upload.SpeedLimit,
-                        maximumDownloadSpeed: newOptions.Global.Download.SpeedLimit,
+                        maximumUploadSpeed: newOptions.Transfers.Upload.SpeedLimit,
+                        maximumDownloadSpeed: newOptions.Transfers.Download.SpeedLimit,
                         serverConnectionOptions: serverPatch,
                         peerConnectionOptions: connectionPatch,
                         transferConnectionOptions: transferPatch,
@@ -1472,24 +1718,39 @@ namespace slskd
         /// <returns>A Task resolving a SearchResponse, or null.</returns>
         private async Task<SearchResponse> SearchResponseResolver(string username, int token, SearchQuery query)
         {
-            Metrics.Search.RequestsReceived.Inc(1);
-            Metrics.Search.CurrentRequestReceiveRate.CountUp(1);
+            Metrics.Search.Incoming.RequestsReceived.Inc(1);
+            Metrics.Search.Incoming.CurrentRequestReceiveRate.CountUp(1);
 
-            if (Users.IsBlacklisted(username))
+            /*
+                if the host is struggling to process incoming search results in a timely manner, requests will back up
+                behind the SearchResponseSemaphore, potentially infinitely until the application runs out of memory and
+                crashes.
+
+                to prevent this from happening we must count the number of waiting requests in SearchResponseQueueDepth,
+                and if that count exceeds the configured CircuitBreaker, we drop the search request and don't attempt
+                to resolve a response.
+
+                search requests arrive very consistently at a rate of about 30 per second, so we have about ~33 milliseconds
+                to process each request on average before we get into trouble.
+            */
+            if (IncomingSearchRequestQueueDepth > OptionsMonitor.CurrentValue.Throttling.Search.Incoming.CircuitBreaker)
             {
+                Metrics.Search.Incoming.RequestsDropped.Inc(1);
+                Metrics.Search.Incoming.CurrentRequestDropRate.CountUp(1);
+
                 return null;
             }
 
-            if (CompiledSearchRequestFilters.Any(filter => filter.IsMatch(query.SearchText)))
-            {
-                return null;
-            }
+            Interlocked.Increment(ref IncomingSearchRequestQueueDepth);
 
-            // sometimes clients send search queries consisting only of exclusions; drop them.
-            // no other clients send search results for these, even though it is technically possible.
-            if (query.Terms.Count == 0)
+            try
             {
-                return null;
+                await IncomingSearchRequestSemaphore.WaitAsync();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref IncomingSearchRequestQueueDepth);
+                Metrics.Search.Incoming.CurrentRequestQueueDepth.Set(IncomingSearchRequestQueueDepth);
             }
 
             try
@@ -1497,60 +1758,107 @@ namespace slskd
                 var sw = new Stopwatch();
                 sw.Start();
 
-                // append the list of excluded search phrases supplied by the server
-                // see https://github.com/jpdillingham/Soulseek.NET/issues/803
-                var queryWithExclusionsApplied = new SearchQuery(terms: query.Terms, exclusions: query.Exclusions.Concat(ExcludedSearchPhrases).Distinct());
-
-                var results = await Shares.SearchAsync(queryWithExclusionsApplied);
-
-                sw.Stop();
-
-                Metrics.Search.ResponseLatency.Observe(sw.ElapsedMilliseconds);
-                Metrics.Search.CurrentResponseLatency.Update(sw.ElapsedMilliseconds);
-
-                if (results.Any())
+                // opportunistically try and avoid performing the search if we have a cached blacklisted value, otherwise
+                // hold off on computing it and filling the cache until we have the user's IP
+                if (Users.IsBlacklisted(username, bypassCache: false))
                 {
-                    // fetch the user's IP address so that we can check whether it's blacklisted.
-                    // it's unfortunate that we have to do this to get the IP, but we have to do it
-                    // anyway to send the results, and the information is cached. whether we do it here
-                    // or Soulseek.NET does it under the hood doesn't really matter.
-                    var endpoint = await Client.GetUserEndPointAsync(username);
-
-                    if (Users.IsBlacklisted(username, endpoint.Address))
-                    {
-                        return null;
-                    }
-
-                    // make sure our average speed (as reported by the server) is reasonably up to date
-                    // we do this because we send the information along with the search response
-                    await RefreshUserStatistics();
-
-                    // note: the following uses cached user data to determine group, so if the user's data
-                    // isn't cached they may get a forecast based on the wrong group.  this is a hot path though,
-                    // and we don't want to incur the massive penalties that would caching data for each request.
-                    var forecastedPosition = Transfers.Uploads.Queue.ForecastPosition(username);
-
-                    Log.Debug("Sending search response with {Count} files to {Username} for query '{Query}'", results.Count(), username, query.SearchText);
-
-                    Metrics.Search.ResponsesSent.Inc(1);
-
-                    return new SearchResponse(
-                        Client.Username,
-                        token,
-                        uploadSpeed: State.CurrentValue.User.Statistics.AverageSpeed,
-                        hasFreeUploadSlot: forecastedPosition == 0,
-                        queueLength: forecastedPosition,
-                        fileList: results);
+                    return null;
                 }
 
-                // if no results, either return null or an instance of SearchResponse with a fileList of length 0 in either case, no
-                // response will be sent to the requestor.
-                return null;
+                if (CompiledSearchRequestFilters.Any(filter => filter.IsMatch(query.SearchText)))
+                {
+                    return null;
+                }
+
+                // sometimes clients send search queries consisting only of exclusions; drop them.
+                // no other clients send search results for these, even though it is technically possible.
+                if (query.Terms.Count == 0)
+                {
+                    return null;
+                }
+
+                var filterLatency = sw.ElapsedMilliseconds;
+                Metrics.Search.Incoming.Filter.Latency.Observe(filterLatency);
+                Metrics.Search.Incoming.Filter.CurrentLatency.Update(filterLatency);
+
+                try
+                {
+                    // append the list of excluded search phrases supplied by the server
+                    // see https://github.com/jpdillingham/Soulseek.NET/issues/803
+                    var queryWithExclusionsApplied = new SearchQuery(terms: query.Terms, exclusions: query.Exclusions.Concat(ExcludedSearchPhrases).Distinct());
+
+                    var results = await Shares.SearchAsync(queryWithExclusionsApplied, limit: OptionsMonitor.CurrentValue.Throttling.Search.Incoming.ResponseFileLimit);
+
+                    var queryLatency = sw.ElapsedMilliseconds - filterLatency;
+                    Metrics.Search.Incoming.Query.Latency.Observe(queryLatency);
+                    Metrics.Search.Incoming.Query.CurrentLatency.Update(queryLatency);
+
+                    SearchResponse response = null;
+
+                    if (results.Any())
+                    {
+                        // fetch the user's IP address so that we can check whether it's blacklisted.
+                        // it's unfortunate that we have to do this to get the IP, but we have to do it
+                        // anyway to send the results, and the information is cached. whether we do it here
+                        // or Soulseek.NET does it under the hood doesn't really matter.
+                        try
+                        {
+                            var endpoint = await Client.GetUserEndPointAsync(username);
+
+                            if (Users.IsBlacklisted(username, endpoint.Address))
+                            {
+                                return null;
+                            }
+                        }
+                        catch (Soulseek.UserOfflineException)
+                        {
+                            return null;
+                        }
+
+                        // make sure our average speed (as reported by the server) is reasonably up to date
+                        // we do this because we send the information along with the search response
+                        await RefreshUserStatistics();
+
+                        // note: the following uses cached user data to determine group, so if the user's data
+                        // isn't cached they may get a forecast based on the wrong group.  this is a hot path though,
+                        // and we don't want to incur the massive penalties that would caching data for each request.
+                        var (groupName, totalSlots, freeSlots, forecastedPosition) = Transfers.Uploads.Queue.ForecastPosition(username);
+
+                        Log.Debug("Sending search response with {Count} files to {Username} for query '{Query}'", results.Count(), username, query.SearchText);
+
+                        response = new SearchResponse(
+                            Client.Username,
+                            token,
+                            uploadSpeed: State.CurrentValue.User.Statistics.AverageSpeed,
+                            hasFreeUploadSlot: freeSlots > 0,
+                            queueLength: forecastedPosition,
+                            fileList: results);
+                    }
+
+                    sw.Stop();
+
+                    Metrics.Search.Incoming.ResponseLatency.Observe(sw.ElapsedMilliseconds);
+                    Metrics.Search.Incoming.CurrentResponseLatency.Update(sw.ElapsedMilliseconds);
+
+                    if (response is not null)
+                    {
+                        Metrics.Search.Incoming.ResponsesSent.Inc(1);
+                        Metrics.Search.Incoming.CurrentResponseSendRate.CountUp(1);
+                    }
+
+                    // if no results, either return null or an instance of SearchResponse with a fileList of length 0 in either case, no
+                    // response will be sent to the requestor.
+                    return response;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "Failed to resolve search response: {Message}", ex.Message);
+                    throw;
+                }
             }
-            catch (Exception ex)
+            finally
             {
-                Log.Warning(ex, "Failed to resolve search response: {Message}", ex.Message);
-                throw;
+                IncomingSearchRequestSemaphore.Release();
             }
         }
 
@@ -1722,12 +2030,11 @@ namespace slskd
                 // we are deliberately skipping it here; if the username is watched
                 // leech detection works and they get accurate info, if not, they won't
                 var groupName = await Users.GetOrFetchGroupAsync(username);
-                var group = Transfers.Uploads.Queue.GetGroupInfo(groupName);
 
                 // forecast the position at which this user would enter the queue if they were to request
                 // a file at this moment. this will be zero if a slot is available and the transfer would
                 // begin immediately
-                var forecastedPosition = Transfers.Uploads.Queue.ForecastPosition(username);
+                var (group, totalSlots, freeSlots, forecastedPosition) = Transfers.Uploads.Queue.ForecastPosition(username);
 
                 // if i get a user's info to determine whether i want to download files from them,
                 // i want to know how many slots they have, which gives me an idea of how fast their
@@ -1736,9 +2043,9 @@ namespace slskd
                 // revisited 3 years later: why was it important to leave this comment??
                 var info = new UserInfo(
                     description: Options.Soulseek.Description,
-                    uploadSlots: group.Slots,
+                    uploadSlots: totalSlots,
                     queueLength: forecastedPosition,
-                    hasFreeUploadSlot: forecastedPosition == 0,
+                    hasFreeUploadSlot: freeSlots > 0,
                     picture: pictureBytes);
 
                 return info;
@@ -1747,6 +2054,32 @@ namespace slskd
             {
                 Log.Warning(ex, "Failed to resolve user info: {Message}", ex.Message);
                 throw;
+            }
+        }
+
+        private async Task CleanupUserEnqueueSemaphoresAsync()
+        {
+            // don't wait if we can't get exclusive access immediately; we'll get it eventually
+            if (await UserEnqueueSemaphoreSyncRoot.WaitAsync(0).ConfigureAwait(false))
+            {
+                try
+                {
+                    foreach (var kvp in UserEnqueueSemaphores)
+                    {
+                        // if we're able to obtain the semaphore immediately, there's nothing waiting on it
+                        // and we're safe to dispose of it.  the sync root saves us from concurrency issues here
+                        if (await kvp.Value.WaitAsync(0).ConfigureAwait(false))
+                        {
+                            UserEnqueueSemaphores.TryRemove(kvp.Key, out var removed);
+                            removed.Dispose();
+                            Log.Debug($"Cleaned up enqueue semaphore for user {kvp.Key}");
+                        }
+                    }
+                }
+                finally
+                {
+                    UserEnqueueSemaphoreSyncRoot.Release();
+                }
             }
         }
     }

@@ -1,18 +1,33 @@
-﻿// <copyright file="RelayService.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="RelayService.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -26,6 +41,7 @@ namespace slskd.Relay
     using System.IO;
     using System.Linq;
     using System.Net.Http;
+    using System.Security.Cryptography;
     using System.Threading;
     using System.Threading.Tasks;
     using Microsoft.AspNetCore.SignalR;
@@ -190,9 +206,10 @@ namespace slskd.Relay
         /// <summary>
         ///     Notifies the caller of <see cref="GetFileStreamAsync"/> of a failure to obtain a file stream from the requested agent.
         /// </summary>
+        /// <param name="agentName">The name of the agent.</param>
         /// <param name="id">The unique ID for the stream.</param>
         /// <param name="exception">The remote exception that caused the failure.</param>
-        void NotifyFileStreamException(Guid id, Exception exception);
+        void NotifyFileStreamException(string agentName, Guid id, Exception exception);
 
         /// <summary>
         ///     Registers the specified <paramref name="agent"/> with the specified <paramref name="connectionId"/>.
@@ -350,8 +367,8 @@ namespace slskd.Relay
         {
             var token = Cryptography.Random.GetBytes(32).ToBase62();
 
-            // this token is only valid for this connection id for a short time this is important to prevent replay-type attacks.
-            MemoryCache.Set(GetAuthTokenCacheKey(connectionId), token, TimeSpan.FromSeconds(10));
+            // this token is only valid for this connection id for a short time; this is important to prevent replay-type attacks.
+            MemoryCache.Set(GetAuthTokenCacheKey(connectionId), token, TimeSpan.FromMinutes(1));
             Log.Debug("Cached auth token {Token} for ID {Id}", token, connectionId);
             return token;
         }
@@ -656,11 +673,12 @@ namespace slskd.Relay
         /// <summary>
         ///     Notifies the caller of <see cref="GetFileStreamAsync"/> of a failure to obtain a file stream from the requested agent.
         /// </summary>
+        /// <param name="agentName">The name of the agent.</param>
         /// <param name="id">The unique ID for the stream.</param>
         /// <param name="exception">The remote exception that caused the failure.</param>
-        public void NotifyFileStreamException(Guid id, Exception exception)
+        public void NotifyFileStreamException(string agentName, Guid id, Exception exception)
         {
-            var key = new WaitKey(nameof(GetFileStreamAsync), id);
+            var key = new WaitKey(nameof(GetFileStreamAsync), agentName, id);
             Waiter.Throw(key, exception);
         }
 
@@ -748,6 +766,9 @@ namespace slskd.Relay
                 return false;
             }
 
+            // challenge tokens can be used exactly once, pass or fail
+            MemoryCache.Remove(GetAuthTokenCacheKey(connectionId));
+
             var agentOptions = OptionsMonitor.CurrentValue.Relay.Agents.Values.SingleOrDefault(a => a.InstanceName == agentName);
 
             if (agentOptions == default)
@@ -756,11 +777,13 @@ namespace slskd.Relay
                 return false;
             }
 
-            var key = Pbkdf2.GetKey(password: agentOptions.Secret, salt: agentName, length: 48);
+            var key = Pbkdf2.GetKey(password: agentOptions.Secret, salt: agentName, length: 32);
             var tokenBytes = System.Text.Encoding.UTF8.GetBytes((string)challengeToken);
-            var expectedCredential = Aes.Encrypt(tokenBytes, key).ToBase62();
+            var expectedCredential = HMACSHA256.HashData(key, tokenBytes).ToBase62();
 
-            if (expectedCredential != credential)
+            if (!CryptographicOperations.FixedTimeEquals(
+                left: System.Text.Encoding.UTF8.GetBytes(expectedCredential),
+                right: System.Text.Encoding.UTF8.GetBytes(credential ?? string.Empty)))
             {
                 Log.Debug("Validation failed: Supplied credential {Credential} does not match expected credential {Expected}", credential, expectedCredential);
                 return false;
@@ -836,6 +859,8 @@ namespace slskd.Relay
                     else
                     {
                         // the controller changed. disconnect and throw away the client and create a new one
+                        var oldClient = Client;
+
                         Client = new RelayClient(
                             shareService: Shares,
                             fileService: Files,
@@ -844,6 +869,8 @@ namespace slskd.Relay
 
                         Client.StateMonitor.OnChange(clientState
                             => State.SetValue(state => state with { Controller = state.Controller with { State = clientState.Current } }));
+
+                        oldClient.TryDispose();
 
                         State.SetValue(state => state with
                         {
@@ -904,11 +931,13 @@ namespace slskd.Relay
                     return false;
                 }
 
-                var key = Pbkdf2.GetKey(password: agentOptions.Secret, salt: agentName, length: 48);
+                var key = Pbkdf2.GetKey(password: agentOptions.Secret, salt: agentName, length: 32);
                 var tokenBytes = System.Text.Encoding.UTF8.GetBytes(token);
-                var expectedCredential = Aes.Encrypt(tokenBytes, key).ToBase62();
+                var expectedCredential = HMACSHA256.HashData(key, tokenBytes).ToBase62();
 
-                if (expectedCredential != credential)
+                if (!CryptographicOperations.FixedTimeEquals(
+                    left: System.Text.Encoding.UTF8.GetBytes(expectedCredential),
+                    right: System.Text.Encoding.UTF8.GetBytes(credential ?? string.Empty)))
                 {
                     Log.Debug("Validation failed: Supplied credential {Credential} does not match expected credential {Expected}", credential, expectedCredential);
                     return false;

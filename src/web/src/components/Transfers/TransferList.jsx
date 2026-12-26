@@ -1,4 +1,5 @@
 import { formatBytes, formatBytesAsUnit, getFileName } from '../../lib/util';
+import TransferDetails from './TransferDetails';
 import React, { Component } from 'react';
 import {
   Button,
@@ -6,6 +7,7 @@ import {
   Header,
   Icon,
   List,
+  Popup,
   Progress,
   Table,
 } from 'semantic-ui-react';
@@ -114,6 +116,12 @@ class TransferList extends Component {
                     <Table.HeaderCell className="transferlist-size">
                       Size
                     </Table.HeaderCell>
+                    <Table.HeaderCell className="transferlist-detail">
+                      <Icon
+                        name="info circle"
+                        size="small"
+                      />
+                    </Table.HeaderCell>
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
@@ -155,6 +163,9 @@ class TransferList extends Component {
                                 padding: 7,
                               }}
                               {...getColor(f.state)}
+                              {...(!getColor(f.state).color && f.attempts > 1
+                                ? { color: 'yellow' }
+                                : {})}
                               active={f.direction === 'Upload'}
                               onClick={() => this.handleClick(f)}
                             >
@@ -168,14 +179,42 @@ class TransferList extends Component {
                                 )}
                               {f.state}
                               {f.placeInQueue ? ` (#${f.placeInQueue})` : ''}
+                              {f.attempts > 1 ? ` (Retry #${f.attempts})` : ''}
                             </Button>
                           )}
                         </Table.Cell>
                         <Table.Cell className="transferlist-size">
-                          {formatBytesTransferred({
-                            size: f.size,
-                            transferred: f.bytesTransferred,
-                          })}
+                          <div
+                            style={{
+                              alignItems: 'center',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                            }}
+                          >
+                            <span>
+                              {formatBytesTransferred({
+                                size: f.size,
+                                transferred: f.bytesTransferred,
+                              })}
+                            </span>
+                          </div>
+                        </Table.Cell>
+                        <Table.Cell className="transferlist-detail">
+                          <Popup
+                            content={<TransferDetails file={f} />}
+                            on="click"
+                            position="left center"
+                            style={{ maxWidth: '600px' }}
+                            trigger={
+                              <Icon
+                                color="grey"
+                                link
+                                name="info circle"
+                                size="small"
+                              />
+                            }
+                            wide="very"
+                          />
                         </Table.Cell>
                       </Table.Row>
                     ))}

@@ -48,7 +48,7 @@ class TransferGroup extends Component {
       .map((s) =>
         user.directories
           .find((d) => d.directory === s.directory)
-          .files.find((f) => f.filename === s.filename),
+          ?.files?.find((f) => f.filename === s.filename),
       )
       .filter((s) => s !== undefined);
   };
@@ -71,21 +71,29 @@ class TransferGroup extends Component {
   };
 
   cancelAll = async (direction, username, selected) => {
-    await Promise.all(
-      selected.map((file) =>
-        transfers.cancel({ direction, id: file.id, username }),
-      ),
-    );
+    try {
+      await Promise.all(
+        selected.map((file) =>
+          transfers.cancel({ direction, id: file.id, username }),
+        ),
+      );
+    } catch (error) {
+      console.error(error);
+    }
   };
 
   removeAll = async (direction, username, selected) => {
-    await Promise.all(
-      selected.map((file) =>
-        transfers
-          .cancel({ direction, id: file.id, remove: true, username })
-          .then(() => this.removeFileSelection(file)),
-      ),
-    );
+    try {
+      await Promise.all(
+        selected.map((file) =>
+          transfers
+            .cancel({ direction, id: file.id, remove: true, username })
+            .then(() => this.removeFileSelection(file)),
+        ),
+      );
+    } catch (error) {
+      console.error(error);
+    }
   };
 
   handleRetry = async (file) => {
@@ -120,8 +128,9 @@ class TransferGroup extends Component {
     const all = selected.length > 1 ? ' Selected' : '';
 
     const allRetryable =
+      direction === 'download' &&
       selected.filter((f) => transfers.isStateRetryable(f.state)).length ===
-      selected.length;
+        selected.length;
     const anyCancellable = selected.some((f) =>
       transfers.isStateCancellable(f.state),
     );

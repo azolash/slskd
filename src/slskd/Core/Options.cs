@@ -1,18 +1,33 @@
-// <copyright file="Options.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="Options.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 using Microsoft.Extensions.Options;
@@ -35,6 +50,7 @@ namespace slskd
     using slskd.Events;
     using slskd.Relay;
     using slskd.Shares;
+    using slskd.Transfers;
     using slskd.Validation;
     using Utility.CommandLine;
     using Utility.EnvironmentVariables;
@@ -115,7 +131,7 @@ namespace slskd
         /// <summary>
         ///     Gets a value indicating whether to display a list of configuration environment variables.
         /// </summary>
-        [Argument('e', "envars")]
+        [Argument(default, "envars")]
         [Description("display environment variables")]
         [Obsolete("Used only for documentation; see Program for actual implementation")]
         [JsonIgnore]
@@ -125,7 +141,7 @@ namespace slskd
         /// <summary>
         ///     Gets a value indicating whether to generate an X509 certificate and password.
         /// </summary>
-        [Argument('g', "generate-cert")]
+        [Argument(default, "generate-cert")]
         [Description("generate X509 certificate and password for HTTPS")]
         [Obsolete("Used only for documentation; see Program for actual implementation")]
         [JsonIgnore]
@@ -135,12 +151,22 @@ namespace slskd
         /// <summary>
         ///     Gets a value indicating whether to generate a random secret.
         /// </summary>
-        [Argument('k', "generate-secret")]
+        [Argument(default, "generate-secret")]
         [Description("generate random secret of the specified length")]
         [Obsolete("Used only for documentation; see Program for actual implementation")]
         [JsonIgnore]
         [YamlIgnore]
         public bool GenerateSecret { get; init; } = false;
+
+        /// <summary>
+        ///     Gets the location to which an OpenAPI spec should be written.
+        /// </summary>
+        [Argument(default, "generate-openapi")]
+        [Description("generate an openapi spec and output to the specified file")]
+        [Obsolete("Used only for documentation; see Program for actual implementation")]
+        [JsonIgnore]
+        [YamlIgnore]
+        public string GenerateOpenAPI { get; init; }
 
         /// <summary>
         ///     Gets a value indicating whether the application should run in debug mode.
@@ -219,11 +245,8 @@ namespace slskd
         [Validate]
         public RelayOptions Relay { get; init; } = new RelayOptions();
 
-        /// <summary>
-        ///     Gets permission options.
-        /// </summary>
-        [Validate]
-        public PermissionsOptions Permissions { get; init; } = new PermissionsOptions();
+        [Obsolete("temporary sentinel to warn users about breaking change.  use Transfers.Download.Destination.Permissions instead.")]
+        public object Permissions { get; init; } = null;
 
         /// <summary>
         ///     Gets directory options.
@@ -238,17 +261,17 @@ namespace slskd
         [Validate]
         public SharesOptions Shares { get; init; } = new SharesOptions();
 
-        /// <summary>
-        ///     Gets global options.
-        /// </summary>
-        [Validate]
-        public GlobalOptions Global { get; init; } = new GlobalOptions();
+        [Obsolete("temporary sentinel to warn users about breaking change.  use Transfers instead.")]
+        public object Global { get; init; } = null;
+
+        [Obsolete("temporary sentinel to warn users about breaking change.  use Transfers instead.")]
+        public object Groups { get; init; } = null;
 
         /// <summary>
-        ///     Gets user groups.
+        ///     Gets transfer options.
         /// </summary>
         [Validate]
-        public GroupsOptions Groups { get; init; } = new GroupsOptions();
+        public TransfersOptions Transfers { get; init; } = new TransfersOptions();
 
         /// <summary>
         ///     Gets blacklist options.
@@ -283,6 +306,12 @@ namespace slskd
         public RetentionOptions Retention { get; init; } = new RetentionOptions();
 
         /// <summary>
+        ///     Gets throttling options.
+        /// </summary>
+        [Validate]
+        public ThrottlingOptions Throttling { get; init; } = new ThrottlingOptions();
+
+        /// <summary>
         ///     Gets logger options.
         /// </summary>
         [Validate]
@@ -309,11 +338,14 @@ namespace slskd
         [Validate]
         public SoulseekOptions Soulseek { get; init; } = new SoulseekOptions();
 
+        [Obsolete("temporary sentinel to warn users about breaking change.  use Integrations instead.")]
+        public object Integration { get; init; } = null;
+
         /// <summary>
         ///     Gets options for external integrations.
         /// </summary>
         [Validate]
-        public IntegrationOptions Integration { get; init; } = new IntegrationOptions();
+        public IntegrationsOptions Integrations { get; init; } = new IntegrationsOptions();
 
         /// <summary>
         ///     Handles top-level validation that doesn't fit anywhere else.
@@ -328,6 +360,23 @@ namespace slskd
             {
                 results.Add(new ValidationResult($"Instance name must be something other than '{Program.LocalHostName}' when operating in Relay Agent mode"));
             }
+
+#pragma warning disable CS0618 // Type or member is obsolete
+            if (Groups is not null || Global is not null)
+            {
+                results.Add(new ValidationResult("The 'global' and 'groups' keys have been moved under a new 'transfers' key.  See https://github.com/slskd/slskd/pull/1672 for details, and make the necessary changes to remove this error"));
+            }
+
+            if (Integration is not null)
+            {
+                results.Add(new ValidationResult("The 'integration' key has been renamed to 'integrations'.  Add an 's' to the end of the key to remove this error (no other changes were made)"));
+            }
+
+            if (Permissions is not null)
+            {
+                results.Add(new ValidationResult("The 'permissions' keys have been moved under a new 'destination' key under transfers -> download, and the behavior has changed.  See https://github.com/slskd/slskd/pull/1756 for details"));
+            }
+#pragma warning restore CS0618 // Type or member is obsolete
 
             return results;
         }
@@ -418,6 +467,15 @@ namespace slskd
             public bool LogSQL { get; init; } = false;
 
             /// <summary>
+            ///     Gets a value indicating whether to log unobserved Exceptions.
+            /// </summary>
+            [Argument(default, "log-unobserved-exceptions")]
+            [EnvironmentVariable("LOG_UNOBSERVED_EXCEPTIONS")]
+            [Description("log unobserved exceptions (caution: verbose)")]
+            [RequiresRestart]
+            public bool LogUnobservedExceptions { get; init; } = false;
+
+            /// <summary>
             ///     Gets a value indicating whether the application should run in experimental mode.
             /// </summary>
             [Argument(default, "experimental")]
@@ -461,6 +519,14 @@ namespace slskd
             [EnvironmentVariable("OPTIMISTIC_RELAY_FILE_INFO")]
             [Description("use uploaded relay shares as source of truth for file existence and size")]
             public bool OptimisticRelayFileInfo { get; init; } = false;
+
+            /// <summary>
+            ///     Gets a value indicating whether SQLite pooling should be disabled.
+            /// </summary>
+            [Argument(default, "no-sqlite-pooling")]
+            [EnvironmentVariable("NO_SQLITE_POOLING")]
+            [Description("disable SQLite pooling")]
+            public bool NoSqlitePooling { get; init; } = false;
         }
 
         /// <summary>
@@ -631,62 +697,16 @@ namespace slskd
                     {
                         try
                         {
+                            if (cidr.StartsWith("::ffff", StringComparison.OrdinalIgnoreCase))
+                            {
+                                throw new Exception("IPv4 mapped IPv6 addresses are not allowed");
+                            }
+
                             _ = IPAddressRange.Parse(cidr);
                         }
                         catch (Exception ex)
                         {
                             results.Add(new ValidationResult($"CIDR {cidr} is invalid: {ex.Message}"));
-                        }
-                    }
-
-                    return results;
-                }
-            }
-        }
-
-        /// <summary>
-        ///     Permission options.
-        /// </summary>
-        public class PermissionsOptions
-        {
-            /// <summary>
-            ///     Gets file permission options.
-            /// </summary>
-            [Validate]
-            public FileOptions File { get; init; } = new FileOptions();
-
-            /// <summary>
-            ///     File permission options.
-            /// </summary>
-            public class FileOptions : IValidatableObject
-            {
-                /// <summary>
-                ///     Gets the permissions to apply to newly created files.
-                /// </summary>
-                /// <remarks>
-                ///     Applicable to non-Windows operating systems, only.
-                /// </remarks>
-                [Argument(default, "file-permission-mode")]
-                [EnvironmentVariable("FILE_PERMISSION_MODE")]
-                [Description("the permissions to apply to newly created files (chmod syntax, non-Windows only)")]
-                public string Mode { get; init; }
-
-                /// <summary>
-                ///     Extended validation.
-                /// </summary>
-                /// <param name="validationContext"></param>
-                /// <returns></returns>
-                public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
-                {
-                    var results = new List<ValidationResult>();
-
-                    if (!string.IsNullOrEmpty(Mode))
-                    {
-                        var regEx = new Regex("^[0-7]{3,4}$", RegexOptions.Compiled);
-
-                        if (!regEx.IsMatch(Mode))
-                        {
-                            results.Add(new ValidationResult($"Field {nameof(Mode)} is invalid. Specify a three- or four-character string consisting of only 0-7 (chmod syntax, [0]000-[7]777, inclusive)"));
                         }
                     }
 
@@ -706,6 +726,8 @@ namespace slskd
             [Argument(default, "incomplete")]
             [EnvironmentVariable("INCOMPLETE_DIR")]
             [Description("path where incomplete downloads are saved")]
+            [AbsolutePath(OperatingSystem.Current)]
+            [NonTraversingPath]
             [DirectoryExists(ensureWriteable: true)]
             [RequiresRestart]
             public string Incomplete { get; init; } = Program.DefaultIncompleteDirectory;
@@ -716,6 +738,8 @@ namespace slskd
             [Argument('o', "downloads")]
             [EnvironmentVariable("DOWNLOADS_DIR")]
             [Description("path where downloaded files are saved")]
+            [AbsolutePath(OperatingSystem.Current)]
+            [NonTraversingPath]
             [DirectoryExists(ensureWriteable: true)]
             [RequiresRestart]
             public string Downloads { get; init; } = Program.DefaultDownloadsDirectory;
@@ -769,22 +793,28 @@ namespace slskd
 
                 var directories = Directories ?? Enumerable.Empty<string>();
 
-                bool IsBlankPath(string share) => Regex.IsMatch(share.LocalizePath(), @"^(!|-){0,1}(\[.*\])$");
+                bool IsBlankPath(string share) => Regex.IsMatch(FileSafety.LocalizePath(share), @"^(!|-){0,1}(\[[^\]]*\])$");
                 directories?.Where(share => IsBlankPath(share)).ToList()
                     .ForEach(blank => results.Add(new ValidationResult($"Share {blank} does not specify a path")));
 
-                bool IsRootMount(string share) => Regex.IsMatch(share.LocalizePath(), @"^(!|-){0,1}(\[.*\])/$");
+                bool IsRootMount(string share) => Regex.IsMatch(FileSafety.LocalizePath(share), @"^(!|-){0,1}(\[[^\]]*\])/$");
                 directories?.Where(share => IsRootMount(share)).ToList()
                     .ForEach(blank => results.Add(new ValidationResult($"Share {blank} specifies a root mount, which is not supported.")));
 
                 // starts with '/', 'X:', or '\\'
-                bool IsAbsolutePath(string share) => Regex.IsMatch(share.LocalizePath(), @"^(!|-){0,1}(\[.*\])?(\/|[a-zA-Z]:|\\\\).*$");
+                bool IsAbsolutePath(string share) => Regex.IsMatch(FileSafety.LocalizePath(share), @"^(!|-){0,1}(\[[^\]]*\])?(\/|[a-zA-Z]:|\\\\).*$");
                 directories?.Where(share => !IsAbsolutePath(share)).ToList()
                     .ForEach(relativePath => results.Add(new ValidationResult($"Share {relativePath} contains a relative path; only absolute paths are supported.")));
 
+                // contains /./ or /../ or \.\ or \..\ or ..\ or ../ or \.. or /..
+                // which is resolved by some OS and will cause weird, unintended side effects
+                bool ContainsTraversalSegments(string share) => Regex.IsMatch(FileSafety.LocalizePath(share), @"^\.+[\/\\]?|[\/\\]\.+[\/\\]|[\/\\]\.+$");
+                directories?.Where(share => ContainsTraversalSegments(share)).ToList()
+                    .ForEach(badPath => results.Add(new ValidationResult($"Share {badPath} contains an unsafe path traversal segment.")));
+
                 (string Raw, string Alias, string Path) Digest(string share)
                 {
-                    var matches = Regex.Matches(share, @"^(!|-){0,1}\[(.*)\](.*)$");
+                    var matches = Regex.Matches(share, @"^(!|-){0,1}\[([^\]]*)\](.*)$");
 
                     if (matches.Any())
                     {
@@ -876,9 +906,9 @@ namespace slskd
         }
 
         /// <summary>
-        ///     Global options.
+        ///     Transfer options.
         /// </summary>
-        public class GlobalOptions
+        public class TransfersOptions
         {
             /// <summary>
             ///     Gets global upload options.
@@ -887,16 +917,16 @@ namespace slskd
             public GlobalUploadOptions Upload { get; init; } = new GlobalUploadOptions();
 
             /// <summary>
-            ///     Gets global limits.
-            /// </summary>
-            [Validate]
-            public LimitsOptions Limits { get; init; } = new LimitsOptions();
-
-            /// <summary>
             ///     Gets global download options.
             /// </summary>
             [Validate]
             public GlobalDownloadOptions Download { get; init; } = new GlobalDownloadOptions();
+
+            /// <summary>
+            ///     Gets user groups.
+            /// </summary>
+            [Validate]
+            public GroupsOptions Groups { get; init; } = new GroupsOptions();
 
             /// <summary>
             ///     Global upload options.
@@ -921,6 +951,12 @@ namespace slskd
                 [Description("the total upload speed limit")]
                 [Range(1, int.MaxValue)]
                 public int SpeedLimit { get; init; } = int.MaxValue;
+
+                /// <summary>
+                ///     Gets global limits.
+                /// </summary>
+                [Validate]
+                public LimitsOptions Limits { get; init; } = new LimitsOptions();
             }
 
             /// <summary>
@@ -946,145 +982,142 @@ namespace slskd
                 [Description("the total download speed limit")]
                 [Range(1, int.MaxValue)]
                 public int SpeedLimit { get; init; } = int.MaxValue;
-            }
-        }
-
-        /// <summary>
-        ///     Limit options.
-        /// </summary>
-        public class LimitsOptions
-        {
-            /// <summary>
-            ///     Gets limits for queued transfers.
-            /// </summary>
-            [Validate]
-            public Limits Queued { get; init; } = new Limits();
-
-            /// <summary>
-            ///     Gets daily limits for transfers.
-            /// </summary>
-            [Validate]
-            public Limits Daily { get; init; } = new Limits();
-
-            /// <summary>
-            ///     Gets weekly limits for transfers.
-            /// </summary>
-            [Validate]
-            public Limits Weekly { get; init; } = new Limits();
-
-            /// <summary>
-            ///     Limits.
-            /// </summary>
-            public class Limits
-            {
-                /// <summary>
-                ///     Gets the limit for number of files.
-                /// </summary>
-                [Range(1, int.MaxValue)]
-                public int? Files { get; init; } = null;
 
                 /// <summary>
-                ///     Gets the limit for number of megabytes.
-                /// </summary>
-                [Range(1, int.MaxValue)]
-                public int? Megabytes { get; init; } = null;
-
-                /// <summary>
-                ///     Gets the limit for number of failures.
-                /// </summary>
-                [Range(1, int.MaxValue)]
-                public int? Failures { get; init; } = null;
-            }
-        }
-
-        /// <summary>
-        ///     User groups.
-        /// </summary>
-        public class GroupsOptions : IValidatableObject
-        {
-            /// <summary>
-            ///     Gets options for the default user group.
-            /// </summary>
-            /// <remarks>
-            ///     These options apply to users that are not privileged, have not been identified as leechers,
-            ///     and have not been added as a member of any group.
-            /// </remarks>
-            [Validate]
-            public BuiltInOptions Default { get; init; } = new BuiltInOptions();
-
-            /// <summary>
-            ///     Gets options for the leecher user group.
-            /// </summary>
-            /// <remarks>
-            ///     These options apply to users that have been identified as leechers, and have not been added as a member of any group.
-            /// </remarks>
-            [Validate]
-            public LeecherOptions Leechers { get; init; } = new LeecherOptions();
-
-            /// <summary>
-            ///     Gets options for the blacklisted user group.
-            /// </summary>
-            [Validate]
-            public BlacklistedOptions Blacklisted { get; init; } = new BlacklistedOptions();
-
-            /// <summary>
-            ///     Gets user defined groups and options.
-            /// </summary>
-            [Validate]
-            public Dictionary<string, UserDefinedOptions> UserDefined { get; init; } = new Dictionary<string, UserDefinedOptions>();
-
-            /// <summary>
-            ///     Extended validation.
-            /// </summary>
-            /// <param name="validationContext"></param>
-            /// <returns></returns>
-            public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
-            {
-                var builtInGroups = new[] { Application.PrivilegedGroup, Application.DefaultGroup, Application.LeecherGroup };
-                var intersection = UserDefined.Keys.Intersect(builtInGroups);
-
-                return intersection.Select(group => new ValidationResult($"User defined group '{group}' collides with a built in group.  Choose a different name."));
-            }
-
-            /// <summary>
-            ///     Options that are common to all groups.
-            /// </summary>
-            public class GroupOptions
-            {
-                /// <summary>
-                ///     Gets upload options.
+                ///     Gets download retry options.
                 /// </summary>
                 [Validate]
-                public UploadOptions Upload { get; init; } = new UploadOptions();
+                public RetryOptions Retry { get; init; } = new RetryOptions();
 
                 /// <summary>
-                ///     Gets limit options.
+                ///     Gets download destination options.
                 /// </summary>
                 [Validate]
-                public LimitsOptions Limits { get; init; } = new LimitsOptions();
+                public DestinationOptions Destination { get; init; } = new DestinationOptions();
+
+                /// <summary>
+                ///     Download retry options.
+                /// </summary>
+                public class RetryOptions
+                {
+                    /// <summary>
+                    ///     Gets the maximum number of times to retry a failed transfer.
+                    /// </summary>
+                    [Range(1, int.MaxValue)]
+                    public int Attempts { get; init; } = 3;
+
+                    /// <summary>
+                    ///     Gets the base time to wait between retry attempts, in milliseconds.
+                    /// </summary>
+                    [Range(1000, int.MaxValue)]
+                    public int Delay { get; init; } = 5000;
+
+                    /// <summary>
+                    ///     Gets the maximum time to wait between retry attempts, in milliseconds.
+                    /// </summary>
+                    [Range(30_000, int.MaxValue)]
+                    public int MaxDelay { get; init; } = 60_000;
+
+                    /// <summary>
+                    ///     Gets the strategy for handling partial files upon retry.
+                    /// </summary>
+                    [Enum(typeof(RetryPartialStrategy))]
+                    public string Partial { get; init; } = RetryPartialStrategy.Resume.ToString().ToLowerInvariant();
+                }
+
+                /// <summary>
+                ///     Download destination options.
+                /// </summary>
+                public class DestinationOptions
+                {
+                    /// <summary>
+                    ///     Gets the destination subdirectory for the files in the batch.
+                    /// </summary>
+                    [RelativePath(OperatingSystem.All)]
+                    [NonTraversingPath]
+                    [String(AllowNull = true, AllowEmpty = false, AllowWhiteSpace = false, MinimumLength = 1)]
+                    public string Subdirectory { get; init; } = "${SOURCE_DIRECTORY}";
+
+                    /// <summary>
+                    ///     Gets the strategy for handling existing files on disk.
+                    /// </summary>
+                    [Enum(typeof(DestinationExistsStrategy))]
+                    public string Exists { get; init; } = DestinationExistsStrategy.Rename.ToString().ToLowerInvariant();
+
+                    /// <summary>
+                    ///     Gets the permissions to apply to downloaded files and directories.
+                    /// </summary>
+                    [Validate]
+                    public DestinationPermissionsOptions Permissions { get; init; } = new DestinationPermissionsOptions();
+
+                    /// <summary>
+                    ///     Download destination permission options.
+                    /// </summary>
+                    public class DestinationPermissionsOptions : IValidatableObject
+                    {
+                        /// <summary>
+                        ///     Gets the permissions to apply to newly created files.
+                        /// </summary>
+                        /// <remarks>
+                        ///     Applicable to non-Windows operating systems, only.
+                        /// </remarks>
+                        public string Mode { get; init; }
+
+                        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+                        {
+                            var results = new List<ValidationResult>();
+
+                            if (!string.IsNullOrEmpty(Mode))
+                            {
+                                var regEx = new Regex("^[0-7]{3,4}$", RegexOptions.Compiled);
+
+                                if (!regEx.IsMatch(Mode))
+                                {
+                                    results.Add(new ValidationResult($"Field {nameof(Mode)} is invalid. Specify a three- or four-character string consisting of only 0-7 (chmod syntax, [0]000-[7]777, inclusive)"));
+                                }
+                            }
+
+                            return results;
+                        }
+                    }
+                }
             }
 
             /// <summary>
-            ///     Built in user group options.
+            ///     User groups.
             /// </summary>
-            public class BuiltInOptions : GroupOptions
-            {
-            }
-
-            /// <summary>
-            ///     Built in blacklisted group options.
-            /// </summary>
-            public class BlacklistedOptions : IValidatableObject
+            public class GroupsOptions : IValidatableObject
             {
                 /// <summary>
-                ///     Gets the list of group member usernames.
+                ///     Gets options for the default user group.
                 /// </summary>
-                public string[] Members { get; init; } = Array.Empty<string>();
+                /// <remarks>
+                ///     These options apply to users that are not privileged, have not been identified as leechers,
+                ///     and have not been added as a member of any group.
+                /// </remarks>
+                [Validate]
+                public BaseGroupOptions Default { get; init; } = new BaseGroupOptions();
 
                 /// <summary>
-                ///     Gets the list of group CIDRs.
+                ///     Gets options for the leecher user group.
                 /// </summary>
-                public string[] Cidrs { get; init; } = Array.Empty<string>();
+                /// <remarks>
+                ///     These options apply to users that have been identified as leechers, and have not been added as a member of any group.
+                /// </remarks>
+                [Validate]
+                public LeecherOptions Leechers { get; init; } = new LeecherOptions();
+
+                /// <summary>
+                ///     Gets options for the blacklisted user group.
+                /// </summary>
+                [Validate]
+                public BlacklistedOptions Blacklisted { get; init; } = new BlacklistedOptions();
+
+                /// <summary>
+                ///     Gets user defined groups and options.
+                /// </summary>
+                [Validate]
+                public Dictionary<string, UserDefinedOptions> UserDefined { get; init; } = new Dictionary<string, UserDefinedOptions>();
 
                 /// <summary>
                 ///     Extended validation.
@@ -1093,93 +1126,206 @@ namespace slskd
                 /// <returns></returns>
                 public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
                 {
-                    var results = new List<ValidationResult>();
+                    var builtInGroups = new[] { Application.PrivilegedGroup, Application.DefaultGroup, Application.LeecherGroup };
+                    var intersection = UserDefined.Keys.Intersect(builtInGroups);
 
-                    foreach (var cidr in Cidrs ?? Array.Empty<string>())
+                    return intersection.Select(group => new ValidationResult($"User defined group '{group}' collides with a built in group.  Choose a different name."));
+                }
+
+                /// <summary>
+                ///     Options that are common to all groups.
+                /// </summary>
+                public class BaseGroupOptions
+                {
+                    /// <summary>
+                    ///     Gets upload options.
+                    /// </summary>
+                    [Validate]
+                    public GroupUploadOptions Upload { get; init; } = new GroupUploadOptions();
+
+                    /// <summary>
+                    ///     User group upload options.
+                    /// </summary>
+                    public class GroupUploadOptions
                     {
-                        try
-                        {
-                            _ = IPAddressRange.Parse(cidr);
-                        }
-                        catch (Exception ex)
-                        {
-                            results.Add(new ValidationResult($"CIDR {cidr} is invalid: {ex.Message}"));
-                        }
-                    }
+                        /// <summary>
+                        ///     Gets the priority of the group.
+                        /// </summary>
+                        [Range(1, int.MaxValue)]
+                        public int Priority { get; init; } = 1;
 
-                    return results;
+                        /// <summary>
+                        ///     Gets the queue strategy for the group.
+                        /// </summary>
+                        [Enum(typeof(Transfers.QueueStrategy))]
+                        public string Strategy { get; init; } = slskd.Transfers.QueueStrategy.RoundRobin.ToString().ToLowerInvariant();
+
+                        /// <summary>
+                        ///     Gets the limit for the total number of upload slots for the group.
+                        /// </summary>
+                        [Range(1, int.MaxValue)]
+                        public int Slots { get; init; } = int.MaxValue;
+
+                        /// <summary>
+                        ///     Gets the total upload speed limit for the group, in kibibytes.
+                        /// </summary>
+                        [Range(1, int.MaxValue)]
+                        public int SpeedLimit { get; init; } = int.MaxValue;
+
+                        /// <summary>
+                        ///     Gets limit options.
+                        /// </summary>
+                        [Validate]
+                        public LimitsOptions Limits { get; init; } = new LimitsOptions();
+                    }
+                }
+
+                /// <summary>
+                ///     Built in leecher group options.
+                /// </summary>
+                public class LeecherOptions : BaseGroupOptions
+                {
+                    /// <summary>
+                    ///     Gets leecher threshold options.
+                    /// </summary>
+                    [Validate]
+                    public ThresholdOptions Thresholds { get; init; } = new ThresholdOptions();
+
+                    /// <summary>
+                    ///     Leecher threshold options.
+                    /// </summary>
+                    public class ThresholdOptions
+                    {
+                        /// <summary>
+                        ///     Gets the minimum number of shared files required to avoid being classified as a leecher.
+                        /// </summary>
+                        [Range(1, int.MaxValue)]
+                        public int Files { get; init; } = 1;
+
+                        /// <summary>
+                        ///     Gets the minimum number of shared directories required to avoid being classified as a leecher.
+                        /// </summary>
+                        [Range(1, int.MaxValue)]
+                        public int Directories { get; init; } = 1;
+                    }
+                }
+
+                /// <summary>
+                ///     Built in blacklisted group options.
+                /// </summary>
+                public class BlacklistedOptions : IValidatableObject
+                {
+                    /// <summary>
+                    ///     Gets the list of group member usernames.
+                    /// </summary>
+                    public string[] Members { get; init; } = Array.Empty<string>();
+
+                    /// <summary>
+                    ///     Gets the list of regular expression patterns matched against usernames.
+                    /// </summary>
+                    public string[] Patterns { get; init; } = Array.Empty<string>();
+
+                    /// <summary>
+                    ///     Gets the list of group CIDRs.
+                    /// </summary>
+                    public string[] Cidrs { get; init; } = Array.Empty<string>();
+
+                    /// <summary>
+                    ///     Extended validation.
+                    /// </summary>
+                    /// <param name="validationContext"></param>
+                    /// <returns></returns>
+                    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+                    {
+                        var results = new List<ValidationResult>();
+
+                        foreach (var pattern in Patterns ?? Array.Empty<string>())
+                        {
+                            if (!pattern.IsValidRegex())
+                            {
+                                results.Add(new ValidationResult($"Pattern '{pattern}' is not a valid regular expression"));
+                            }
+                        }
+
+                        foreach (var cidr in Cidrs ?? Array.Empty<string>())
+                        {
+                            try
+                            {
+                                if (cidr.StartsWith("::ffff", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    throw new Exception("IPv4 mapped IPv6 addresses are not allowed");
+                                }
+
+                                _ = IPAddressRange.Parse(cidr);
+                            }
+                            catch (Exception ex)
+                            {
+                                results.Add(new ValidationResult($"CIDR {cidr} is invalid: {ex.Message}"));
+                            }
+                        }
+
+                        return results;
+                    }
+                }
+
+                /// <summary>
+                ///     User defined user group options.
+                /// </summary>
+                public class UserDefinedOptions : BaseGroupOptions
+                {
+                    /// <summary>
+                    ///     Gets the list of group member usernames.
+                    /// </summary>
+                    public string[] Members { get; init; } = Array.Empty<string>();
                 }
             }
 
             /// <summary>
-            ///     Built in leecher group options.
+            ///     Limit options.
             /// </summary>
-            public class LeecherOptions : GroupOptions
+            public class LimitsOptions
             {
                 /// <summary>
-                ///     Gets leecher threshold options.
+                ///     Gets limits for queued transfers.
                 /// </summary>
                 [Validate]
-                public ThresholdOptions Thresholds { get; init; } = new ThresholdOptions();
-            }
-
-            /// <summary>
-            ///     Leecher threshold options.
-            /// </summary>
-            public class ThresholdOptions
-            {
-                /// <summary>
-                ///     Gets the minimum number of shared files required to avoid being classified as a leecher.
-                /// </summary>
-                [Range(1, int.MaxValue)]
-                public int Files { get; init; } = 1;
+                public Limits Queued { get; init; } = new Limits();
 
                 /// <summary>
-                ///     Gets the minimum number of shared directories required to avoid being classified as a leecher.
+                ///     Gets daily limits for transfers.
                 /// </summary>
-                [Range(1, int.MaxValue)]
-                public int Directories { get; init; } = 1;
-            }
-
-            /// <summary>
-            ///     User defined user group options.
-            /// </summary>
-            public class UserDefinedOptions : GroupOptions
-            {
-                /// <summary>
-                ///     Gets the list of group member usernames.
-                /// </summary>
-                public string[] Members { get; init; } = Array.Empty<string>();
-            }
-
-            /// <summary>
-            ///     User group upload options.
-            /// </summary>
-            public class UploadOptions
-            {
-                /// <summary>
-                ///     Gets the priority of the group.
-                /// </summary>
-                [Range(1, int.MaxValue)]
-                public int Priority { get; init; } = 1;
+                [Validate]
+                public Limits Daily { get; init; } = new Limits();
 
                 /// <summary>
-                ///     Gets the queue strategy for the group.
+                ///     Gets weekly limits for transfers.
                 /// </summary>
-                [Enum(typeof(Transfers.QueueStrategy))]
-                public string Strategy { get; init; } = Transfers.QueueStrategy.RoundRobin.ToString().ToLowerInvariant();
+                [Validate]
+                public Limits Weekly { get; init; } = new Limits();
 
                 /// <summary>
-                ///     Gets the limit for the total number of upload slots for the group.
+                ///     Limits.
                 /// </summary>
-                [Range(1, int.MaxValue)]
-                public int Slots { get; init; } = int.MaxValue;
+                public class Limits
+                {
+                    /// <summary>
+                    ///     Gets the limit for number of files.
+                    /// </summary>
+                    [Range(1, int.MaxValue)]
+                    public int? Files { get; init; } = null;
 
-                /// <summary>
-                ///     Gets the total upload speed limit for the group, in kibibytes.
-                /// </summary>
-                [Range(1, int.MaxValue)]
-                public int SpeedLimit { get; init; } = int.MaxValue;
+                    /// <summary>
+                    ///     Gets the limit for number of megabytes.
+                    /// </summary>
+                    [Range(1, int.MaxValue)]
+                    public int? Megabytes { get; init; } = null;
+
+                    /// <summary>
+                    ///     Gets the limit for number of failures.
+                    /// </summary>
+                    [Range(1, int.MaxValue)]
+                    public int? Failures { get; init; } = null;
+                }
             }
         }
 
@@ -1189,13 +1335,13 @@ namespace slskd
         public class FeatureOptions
         {
             /// <summary>
-            ///     Gets a value indicating whether swagger documentation and UI should be enabled.
+            ///     Gets a value indicating whether OpenAPI documentation and UI should be enabled.
             /// </summary>
-            [Argument(default, "swagger")]
-            [EnvironmentVariable("SWAGGER")]
-            [Description("enable swagger documentation and UI")]
+            [Argument(default, "openapi")]
+            [EnvironmentVariable("OPENAPI")]
+            [Description("enable OpenAPI documentation and UI")]
             [RequiresRestart]
-            public bool Swagger { get; init; } = false;
+            public bool OpenApi { get; init; } = false;
         }
 
         /// <summary>
@@ -1232,6 +1378,12 @@ namespace slskd
 
                 if (!Enabled)
                 {
+                    return results;
+                }
+
+                if (string.IsNullOrWhiteSpace(File))
+                {
+                    results.Add(new ValidationResult("The Enabled field is true, but no File has been specified."));
                     return results;
                 }
 
@@ -1311,16 +1463,17 @@ namespace slskd
             [EnvironmentVariable("LOKI")]
             [Description("optional; url to a Grafana Loki instance to which to log")]
             [RequiresRestart]
+            [Secret]
             public string Loki { get; init; } = null;
 
             /// <summary>
             ///     Gets a value indicating whether to write logs to disk.
             /// </summary>
-            [Argument(default, "disk-logger")]
-            [EnvironmentVariable("DISK_LOGGER")]
-            [Description("enable logging to disk")]
+            [Argument(default, "no-disk-logger")]
+            [EnvironmentVariable("NO_DISK_LOGGER")]
+            [Description("disable logging to disk")]
             [RequiresRestart]
-            public bool Disk { get; init; } = false;
+            public bool NoDisk { get; init; } = false;
 
             /// <summary>
             ///     Gets a value indicating whether to suppress colorization of console logs.
@@ -1358,8 +1511,8 @@ namespace slskd
             /// <summary>
             ///     Gets the time to retain logs, in days.
             /// </summary>
-            [Range(1, maximum: int.MaxValue)]
-            public int Logs { get; init; } = 180;
+            [Range(2, maximum: int.MaxValue)]
+            public int Logs { get; init; } = 14;
 
             /// <summary>
             ///     Transfer retention options.
@@ -1400,6 +1553,12 @@ namespace slskd
                     /// </summary>
                     [Range(5, maximum: int.MaxValue)]
                     public int? Cancelled { get; init; } = null;
+
+                    /// <summary>
+                    ///     Gets the time to retain unsuccessful (including errored and cancelled) transfers, in minutes.
+                    /// </summary>
+                    [Range(5, maximum: int.MaxValue)]
+                    public int? Failed { get; init; } = null;
                 }
             }
 
@@ -1419,6 +1578,61 @@ namespace slskd
                 /// </summary>
                 [Range(30, maximum: int.MaxValue)]
                 public int? Incomplete { get; init; } = null;
+            }
+        }
+
+        /// <summary>
+        ///     Throttling options.
+        /// </summary>
+        public class ThrottlingOptions
+        {
+            /// <summary>
+            ///     Gets search throttling options.
+            /// </summary>
+            [Validate]
+            public SearchThrottlingOptions Search { get; init; } = new SearchThrottlingOptions();
+
+            /// <summary>
+            ///     Search throttling options.
+            /// </summary>
+            public class SearchThrottlingOptions
+            {
+                /// <summary>
+                ///     Gets incoming search throttling options.
+                /// </summary>
+                [Validate]
+                public IncomingSearchThrottlingOptions Incoming { get; init; } = new IncomingSearchThrottlingOptions();
+
+                /// <summary>
+                ///     Search response throttling options.
+                /// </summary>
+                public class IncomingSearchThrottlingOptions
+                {
+                    /// <summary>
+                    ///     Gets the limit for the number of concurrent search response operations.
+                    /// </summary>
+                    [Argument(default, "throttling-search-incoming-concurrency")]
+                    [EnvironmentVariable("THROTTLING_SEARCH_INCOMING_CONCURRENCY")]
+                    [Range(1, 100)]
+                    [RequiresRestart]
+                    public int Concurrency { get; init; } = 10;
+
+                    /// <summary>
+                    ///     Gets the limit for the number of queued search response operations, after which requests will be discarded.
+                    /// </summary>
+                    [Argument(default, "throttling-search-incoming-circuit-breaker")]
+                    [EnvironmentVariable("THROTTLING_SEARCH_INCOMING_CIRCUIT_BREAKER")]
+                    [Range(100, 10000)]
+                    public int CircuitBreaker { get; init; } = 500;
+
+                    /// <summary>
+                    ///     Gets the limit for the number of files that can be returned in a single search request.
+                    /// </summary>
+                    [Argument(default, "throttling-search-incoming-response-file-limit")]
+                    [EnvironmentVariable("THROTTLING_SEARCH_INCOMING_RESPONSE_FILE_LIMIT")]
+                    [Range(100, 5000)]
+                    public int ResponseFileLimit { get; init; } = 500;
+                }
             }
         }
 
@@ -1610,6 +1824,16 @@ namespace slskd
                 /// </summary>
                 [Validate]
                 public ProxyOptions Proxy { get; init; } = new ProxyOptions();
+
+                /// <summary>
+                ///     Gets the MTU to use for the server connection, or null to use the OS default.
+                /// </summary>
+                [Argument(default, "slsk-server-mtu")]
+                [EnvironmentVariable("SLSK_SERVER_MTU")]
+                [Description("MTU to use for the server connection")]
+                [Range(576, 65535)]
+                [RequiresReconnect]
+                public int? Mtu { get; init; } = null;
 
                 /// <summary>
                 ///     Connection buffer options.
@@ -1816,13 +2040,23 @@ namespace slskd
             public int Port { get; init; } = 5030;
 
             /// <summary>
+            ///     Gets the comma separated list of IPv4 or IPv6 IP addresses on which to listen for HTTP requests.
+            /// </summary>
+            [Argument(default, "http-ip-address")]
+            [EnvironmentVariable("HTTP_IP_ADDRESS")]
+            [Description("IP addresses on which to listen for HTTP requests")]
+            [IPAddress(allowCommaSeparatedValues: true)]
+            [RequiresRestart]
+            public string IpAddress { get; init; }
+
+            /// <summary>
             ///     Gets the HTTP listen unix domain socket (UDS) path.
             /// </summary>
             [Argument(default, "http-socket")]
             [EnvironmentVariable("HTTP_SOCKET")]
             [Description("HTTP listen unix domain socket (UDS) path for web UI")]
-            [FileDoesNotExist]
-            [AbsoluteFilePath]
+            [AbsolutePath(OperatingSystem.Current)]
+            [NonTraversingPath]
             [RequiresRestart]
             public string Socket { get; init; }
 
@@ -1869,9 +2103,15 @@ namespace slskd
             public WebAuthenticationOptions Authentication { get; init; } = new WebAuthenticationOptions();
 
             /// <summary>
+            ///      Gets CORS options.
+            /// </summary>
+            [Validate]
+            public CorsOptions Cors { get; init; } = new CorsOptions();
+
+            /// <summary>
             ///     Authentication options.
             /// </summary>
-            public class WebAuthenticationOptions
+            public class WebAuthenticationOptions : IValidatableObject
             {
                 /// <summary>
                 ///     Gets a value indicating whether authentication should be disabled.
@@ -1909,10 +2149,96 @@ namespace slskd
                 public JwtOptions Jwt { get; init; } = new JwtOptions();
 
                 /// <summary>
+                ///     Gets the primary API key.  Defaults to 'Administrator' role and CIDR '0.0.0.0/0,::/0'.
+                ///     role and CIDR can be supplied by prefixing the key with 'role=[role];cidr=[cidrs];[key]'.
+                /// </summary>
+                [Argument('k', "api-key")]
+                [EnvironmentVariable("API_KEY")]
+                [Description("primary API key value")]
+                [Secret]
+                [RequiresRestart]
+                public string ApiKey { get; init; }
+
+                /// <summary>
                 ///     Gets API keys.
                 /// </summary>
                 [Validate]
                 public Dictionary<string, ApiKeyOptions> ApiKeys { get; init; } = new Dictionary<string, ApiKeyOptions>();
+
+                public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+                {
+                    var results = new List<ValidationResult>();
+
+                    if (string.IsNullOrWhiteSpace(ApiKey))
+                    {
+                        return results;
+                    }
+
+                    var tuples = ApiKey.Split(';');
+
+                    // if only one tuple is supplied, it's just the key, no role or list of CIDRs
+                    if (tuples.Length == 1)
+                    {
+                        var key = tuples.FirstOrDefault();
+
+                        if (key?.Length < 16 || key?.Length > 255)
+                        {
+                            results.Add(new ValidationResult("API key must be between 16 and 255 characters"));
+                        }
+
+                        return results;
+                    }
+
+                    /*
+                        if multiple tuples are supplied, verify that:
+
+                        * if a tuple starts with 'role=', it's defining a role and it must match one of the Role enum values
+                        * if a tuple starts with 'cidr=', it's defining a list of CIDRs which need to be valid
+                        * if a tuple doesn't start with a prefix, it's the API key itself and it must be between 16 and 255 characters
+                    */
+                    foreach (var tuple in tuples)
+                    {
+                        if (tuple.StartsWith("role=", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var role = tuple.Split('=').LastOrDefault();
+
+                            var roleResult = new EnumAttribute(typeof(Role), ignoreCase: true)
+                                .GetValidationResult(role, new ValidationContext(this) { MemberName = nameof(ApiKey), DisplayName = "API key role" });
+
+                            if (roleResult != ValidationResult.Success)
+                            {
+                                results.Add(new ValidationResult(roleResult.ErrorMessage));
+                            }
+                        }
+                        else if (tuple.StartsWith("cidr=", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var cidrs = tuple.Split('=').LastOrDefault();
+
+                            foreach (var cidr in cidrs.Split(','))
+                            {
+                                try
+                                {
+                                    if (cidr.StartsWith("::ffff", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        throw new Exception("IPv4 mapped IPv6 addresses are not allowed");
+                                    }
+
+                                    _ = IPAddressRange.Parse(cidr);
+                                }
+                                catch (Exception ex)
+                                {
+                                    results.Add(new ValidationResult($"API key CIDR {cidr} is invalid: {ex.Message}"));
+                                }
+                            }
+                        }
+                        else if (tuple?.Length < 16 || tuple?.Length > 255)
+                        {
+                            results.Add(new ValidationResult("API key must be between 16 and 255 characters"));
+                        }
+                    }
+
+                    return results;
+                }
 
                 /// <summary>
                 ///     JWT options.
@@ -1936,7 +2262,7 @@ namespace slskd
                     [Argument(default, "jwt-ttl")]
                     [EnvironmentVariable("JWT_TTL")]
                     [Description("TTL for JWTs")]
-                    [Range(3600, int.MaxValue)]
+                    [Range(3600000, int.MaxValue)]
                     [RequiresRestart]
                     public int Ttl { get; init; } = 604800000;
                 }
@@ -1980,6 +2306,11 @@ namespace slskd
                         {
                             try
                             {
+                                if (cidr.StartsWith("::ffff", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    throw new Exception("IPv4 mapped IPv6 addresses are not allowed");
+                                }
+
                                 _ = IPAddressRange.Parse(cidr);
                             }
                             catch (Exception ex)
@@ -2016,6 +2347,16 @@ namespace slskd
                 [Range(1, 65535)]
                 [RequiresRestart]
                 public int Port { get; init; } = 5031;
+
+                /// <summary>
+                ///     Gets the comma separated list of IPv4 or IPv6 IP addresses on which to listen for HTTPS requests.
+                /// </summary>
+                [Argument(default, "https-ip-address")]
+                [EnvironmentVariable("HTTPS_IP_ADDRESS")]
+                [Description("IP addresses on which to listen for HTTPS requests")]
+                [IPAddress(allowCommaSeparatedValues: true)]
+                [RequiresRestart]
+                public string IpAddress { get; init; }
 
                 /// <summary>
                 ///     Gets a value indicating whether HTTP requests should be redirected to HTTPS.
@@ -2060,13 +2401,98 @@ namespace slskd
                     public string Password { get; init; }
                 }
             }
+
+            /// <summary>
+            ///     CORS options.
+            /// </summary>
+            public class CorsOptions : IValidatableObject
+            {
+                /// <summary>
+                ///     Gets the list of CORS allowed origins.
+                /// </summary>
+                [Argument(default, "cors-allowed-origins")]
+                [EnvironmentVariable("CORS_ALLOWED_ORIGINS")]
+                [Description("list of allowed CORS origins")]
+                [RequiresRestart]
+                public string[] AllowedOrigins { get; init; } = null;
+
+                /// <summary>
+                ///     Gets a value indicating whether CORS requests may include credentials.
+                /// </summary>
+                [Argument(default, "cors-allow-credentials")]
+                [EnvironmentVariable("CORS_ALLOW_CREDENTIALS")]
+                [Description("allow CORS credentials for allowed origins")]
+                [RequiresRestart]
+                public bool AllowCredentials { get; init; } = false;
+
+                public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+                {
+                    if (AllowedOrigins?.Contains("*") ?? false)
+                    {
+                        if (AllowedOrigins.Count(x => x == "*") > 1)
+                        {
+                            yield return new ValidationResult("Specify only one wildcard origin (\"*\")");
+                        }
+
+                        if (AllowedOrigins.Any(x => x != "*"))
+                        {
+                            yield return new ValidationResult("Specifying wildcard origin (\"*\") with other origins has no effect; remove either the wildcard or all non-wildcard origins");
+                        }
+                    }
+
+                    foreach (var origin in (AllowedOrigins ?? []).Where(o => o != "*"))
+                    {
+                        if (origin.Contains('*'))
+                        {
+                            yield return new ValidationResult($"Origin {origin} must not contain a wildcard");
+                        }
+
+                        if (!Uri.TryCreate(origin, default(UriCreationOptions), out var o))
+                        {
+                            yield return new ValidationResult($"Origin {origin} is not a valid URI");
+                            continue;
+                        }
+
+                        if (!o.IsAbsoluteUri)
+                        {
+                            yield return new ValidationResult($"Origin {origin} must be an absolute URI");
+                        }
+
+                        string[] validSchemes = ["http", "https"];
+
+                        if (!validSchemes.Contains(o.Scheme, StringComparer.OrdinalIgnoreCase))
+                        {
+                            yield return new ValidationResult($"Origin {origin} must use the HTTP or HTTPS scheme");
+                        }
+
+                        var policy = new Microsoft.AspNetCore.Cors.Infrastructure.CorsPolicyBuilder().WithOrigins(origin).Build();
+                        var browserOrigin = $"{o.Scheme}://{o.IdnHost}{(o.IsDefaultPort ? string.Empty : $":{o.Port}")}";
+
+                        if (!policy.IsOriginAllowed(browserOrigin))
+                        {
+                            yield return new ValidationResult($"Origin {origin} is malformed and will never match a browser request; rewrite it as {browserOrigin}");
+                        }
+                    }
+
+                    if ((AllowedOrigins is null || AllowedOrigins.Length == 0 || AllowedOrigins.Contains("*")) && AllowCredentials)
+                    {
+                        yield return new ValidationResult("Credentials can not be allowed while allowing all origins");
+                    }
+                }
+            }
         }
 
         /// <summary>
         ///     Options for external integrations.
         /// </summary>
-        public class IntegrationOptions
+        public class IntegrationsOptions
         {
+            /// <summary>
+            ///     Gets VPN options.
+            /// </summary>
+            [Validate]
+            public VpnOptions Vpn { get; init; } = new();
+
             /// <summary>
             ///     Gets webhook configuration.
             /// </summary>
@@ -2090,6 +2516,121 @@ namespace slskd
             /// </summary>
             [Validate]
             public PushbulletOptions Pushbullet { get; init; } = new PushbulletOptions();
+
+            /// <summary>
+            ///     VPN options.
+            /// </summary>
+            public class VpnOptions : IValidatableObject
+            {
+                /// <summary>
+                ///     Gets a value indicating whether the VPN integration is enabled.
+                /// </summary>
+                [Argument(default, "vpn")]
+                [EnvironmentVariable("VPN")]
+                [Description("enable VPN integration")]
+                [RequiresRestart]
+                public bool Enabled { get; init; } = false;
+
+                /// <summary>
+                ///     Gets a value indicating whether the configured VPN supports dynamic port forwarding.
+                /// </summary>
+                [Argument(default, "vpn-port-forwarding")]
+                [EnvironmentVariable("VPN_PORT_FORWARDING")]
+                [Description("VPN supports dynamic port forwarding")]
+                public bool PortForwarding { get; init; } = false;
+
+                /// <summary>
+                ///     Gets the rate at which to poll the configured VPN client for status updates, in milliseconds.
+                /// </summary>
+                [Argument(default, "vpn-polling-interval")]
+                [EnvironmentVariable("VPN_POLLING_INTERVAL")]
+                [Description("VPN client status polling interval")]
+                [Range(500, int.MaxValue)]
+                [RequiresRestart]
+                public int PollingInterval { get; init; } = 2500;
+
+                /// <summary>
+                ///     Gets Gluetun options.
+                /// </summary>
+                [Validate]
+                public GluetunVpnOptions Gluetun { get; init; } = new GluetunVpnOptions();
+
+                public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+                {
+                    if (Enabled)
+                    {
+                        // as/if more VPN clients are added, update this logic to ensure that exactly one is configured
+                        if (string.IsNullOrWhiteSpace(Gluetun?.Url))
+                        {
+                            yield return new ValidationResult("VPN is enabled but no client is configured");
+                            yield break;
+                        }
+
+                        if (!Uri.TryCreate(Gluetun.Url, UriKind.Absolute, out _))
+                        {
+                            yield return new ValidationResult("The gluetun URL must be absolute, e.g. 'http://127.0.0.1:8000'");
+                        }
+                    }
+                }
+
+                /// <summary>
+                ///     Gluetun options.
+                /// </summary>
+                public class GluetunVpnOptions
+                {
+                    /// <summary>
+                    ///     Gets the Gluetun integration version.
+                    /// </summary>
+                    /// <remarks>
+                    ///     Only v1 of the Gluetun API exists right now; this is to ease a transition if there's ever a v2.
+                    /// </remarks>
+                    [Range(1, 1)]
+                    public int Version { get; init; } = 1;
+
+                    /// <summary>
+                    ///     Gets the fully qualified root URL for the Gluetun control server.
+                    /// </summary>
+                    [Argument(default, "vpn-gluetun-url")]
+                    [EnvironmentVariable("VPN_GLUETUN_URL")]
+                    [Description("URL for gluetun control server")]
+                    public string Url { get; init; }
+
+                    /// <summary>
+                    ///     Gets the timeout for HTTP requests to the Gluetun control server, in milliseconds.
+                    /// </summary>
+                    [Argument(default, "vpn-gluetun-timeout")]
+                    [EnvironmentVariable("VPN_GLUETUN_TIMEOUT")]
+                    [Description("timeout for HTTP requests to gluetun control server")]
+                    [Range(500, 10_000)]
+                    public int Timeout { get; init; } = 1000;
+
+                    /// <summary>
+                    ///     Gets the username used for basic auth.
+                    /// </summary>
+                    [Argument(default, "vpn-gluetun-username")]
+                    [EnvironmentVariable("VPN_GLUETUN_USERNAME")]
+                    [Description("username for gluetun control server")]
+                    public string Username { get; init; }
+
+                    /// <summary>
+                    ///     Gets the password used for basic auth.
+                    /// </summary>
+                    [Argument(default, "vpn-gluetun-password")]
+                    [EnvironmentVariable("VPN_GLUETUN_PASSWORD")]
+                    [Description("password for gluetun control server")]
+                    [Secret]
+                    public string Password { get; init; }
+
+                    /// <summary>
+                    ///     Gets the API key used for API key auth.
+                    /// </summary>
+                    [Argument(default, "vpn-gluetun-api-key")]
+                    [EnvironmentVariable("VPN_GLUETUN_API_KEY")]
+                    [Description("API key for gluetun control server")]
+                    [Secret]
+                    public string ApiKey { get; init; }
+                }
+            }
 
             /// <summary>
             ///     Webhook configuration.
@@ -2130,6 +2671,7 @@ namespace slskd
                 ///     Gets the fully qualified URL for the webhook.
                 /// </summary>
                 [NotNullOrWhiteSpace]
+                [Secret]
                 public string Url { get; init; }
 
                 /// <summary>
@@ -2166,6 +2708,7 @@ namespace slskd
                 /// <summary>
                 ///     Gets the header's value.
                 /// </summary>
+                [Secret]
                 public string Value { get; init; }
             }
 
@@ -2206,6 +2749,7 @@ namespace slskd
                 /// <summary>
                 ///     Gets the shell command to run.
                 /// </summary>
+                [Secret]
                 public string Command { get; init; }
 
                 /// <summary>
@@ -2219,6 +2763,7 @@ namespace slskd
                 /// <remarks>
                 ///     Mutually exclusive with <see cref="Arglist"/>.
                 /// </remarks>
+                [Secret]
                 public string Args { get; init; }
 
                 /// <summary>

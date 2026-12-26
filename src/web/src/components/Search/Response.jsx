@@ -203,9 +203,9 @@ class Response extends Component {
                 >
                   <Icon
                     loading={fetchingDirectoryContents}
-                    name={fetchingDirectoryContents ? 'circle notch' : 'folder'}
+                    name={fetchingDirectoryContents ? 'circle notch' : 'search'}
                   />
-                  Get Full Directory Contents
+                  Search for Additional Files in This Directory
                 </button>
               }
               key={directory}
@@ -254,8 +254,9 @@ class Response extends Component {
                     size="large"
                   />
                   <Label>
-                    {downloadError.data +
-                      ` (HTTP ${downloadError.status} ${downloadError.statusText})`}
+                    {downloadError?.data
+                      ? `${downloadError.data} (HTTP ${downloadError.status} ${downloadError.statusText})`
+                      : 'Download failed'}
                   </Label>
                 </span>
               )}

@@ -1,18 +1,33 @@
-﻿// <copyright file="Clock.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="Clock.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 namespace slskd
@@ -29,9 +44,14 @@ namespace slskd
         static Clock()
         {
             EveryMinuteTimer.Elapsed += (_, _) => Fire(EveryMinute);
+            EveryThirtySecondsTimer.Elapsed += (_, _) => Fire(EveryThirtySeconds);
+            EveryFifteenSecondsTimer.Elapsed += (_, _) => Fire(EveryFifteenSeconds);
             EveryFiveMinutesTimer.Elapsed += (_, _) => Fire(EveryFiveMinutes);
             EveryThirtyMinutesTimer.Elapsed += (_, _) => Fire(EveryThirtyMinutes);
             EveryHourTimer.Elapsed += (_, _) => Fire(EveryHour);
+            EveryFiveSecondsTimer.Elapsed += (_, _) => Fire(EveryFiveSeconds);
+            EverySecondTimer.Elapsed += (_, _) => Fire(EverySecond);
+            EveryFiveHundredMillisecondsTimer.Elapsed += (_, _) => Fire(EveryFiveHundredMilliseconds);
         }
 
         /// <summary>
@@ -50,6 +70,31 @@ namespace slskd
         public static event EventHandler<ClockEventArgs> EveryMinute;
 
         /// <summary>
+        ///     Fires every 30 seconds.
+        /// </summary>
+        public static event EventHandler<ClockEventArgs> EveryThirtySeconds;
+
+        /// <summary>
+        ///     Fires every 15 seconds.
+        /// </summary>
+        public static event EventHandler<ClockEventArgs> EveryFifteenSeconds;
+
+        /// <summary>
+        ///     Fires every 5 seconds.
+        /// </summary>
+        public static event EventHandler<ClockEventArgs> EveryFiveSeconds;
+
+        /// <summary>
+        ///     Fires every second.
+        /// </summary>
+        public static event EventHandler<ClockEventArgs> EverySecond;
+
+        /// <summary>
+        ///     Fires every 500 milliseconds.
+        /// </summary>
+        public static event EventHandler<ClockEventArgs> EveryFiveHundredMilliseconds;
+
+        /// <summary>
         ///     Fires every 30 minutes.
         /// </summary>
         public static event EventHandler<ClockEventArgs> EveryThirtyMinutes;
@@ -57,7 +102,12 @@ namespace slskd
         private static Timer EveryFiveMinutesTimer { get; } = CreateTimer(interval: 1000 * 60 * 5);
         private static Timer EveryHourTimer { get; } = CreateTimer(interval: 1000 * 60 * 60);
         private static Timer EveryMinuteTimer { get; } = CreateTimer(interval: 1000 * 60);
+        private static Timer EveryThirtySecondsTimer { get; } = CreateTimer(interval: 1000 * 30);
+        private static Timer EveryFifteenSecondsTimer { get; } = CreateTimer(interval: 1000 * 15);
         private static Timer EveryThirtyMinutesTimer { get; } = CreateTimer(interval: 1000 * 60 * 30);
+        private static Timer EveryFiveSecondsTimer { get; } = CreateTimer(interval: 1000 * 5);
+        private static Timer EverySecondTimer { get; } = CreateTimer(interval: 1000);
+        private static Timer EveryFiveHundredMillisecondsTimer { get; } = CreateTimer(interval: 500);
 
         /// <summary>
         ///     Starts the clock.
@@ -66,17 +116,27 @@ namespace slskd
         public static Task StartAsync()
         {
             EveryMinuteTimer.Enabled = true;
+            EveryThirtySecondsTimer.Enabled = true;
+            EveryFifteenSecondsTimer.Enabled = true;
             EveryFiveMinutesTimer.Enabled = true;
             EveryThirtyMinutesTimer.Enabled = true;
             EveryHourTimer.Enabled = true;
+            EveryFiveSecondsTimer.Enabled = true;
+            EverySecondTimer.Enabled = true;
+            EveryFiveHundredMillisecondsTimer.Enabled = true;
 
             var firstRunArgs = new ClockEventArgs(firstRun: true);
 
             return Task.WhenAll(
                 Task.Run(() => Fire(EveryMinute, firstRunArgs)),
+                Task.Run(() => Fire(EveryThirtySeconds, firstRunArgs)),
+                Task.Run(() => Fire(EveryFifteenSeconds, firstRunArgs)),
                 Task.Run(() => Fire(EveryFiveMinutes, firstRunArgs)),
                 Task.Run(() => Fire(EveryThirtyMinutes, firstRunArgs)),
-                Task.Run(() => Fire(EveryHour, firstRunArgs)));
+                Task.Run(() => Fire(EveryHour, firstRunArgs)),
+                Task.Run(() => Fire(EveryFiveSeconds, firstRunArgs)),
+                Task.Run(() => Fire(EverySecond, firstRunArgs)),
+                Task.Run(() => Fire(EveryFiveHundredMilliseconds, firstRunArgs)));
         }
 
         /// <summary>
@@ -85,9 +145,14 @@ namespace slskd
         public static void Stop()
         {
             EveryMinuteTimer.Stop();
+            EveryThirtySecondsTimer.Stop();
+            EveryFifteenSecondsTimer.Stop();
             EveryFiveMinutesTimer.Stop();
             EveryThirtyMinutesTimer.Stop();
+            EveryFiveSecondsTimer.Stop();
             EveryHourTimer.Stop();
+            EverySecondTimer.Stop();
+            EveryFiveHundredMillisecondsTimer.Stop();
         }
 
         private static Timer CreateTimer(double interval) => new() { AutoReset = true, Interval = interval, Enabled = false };

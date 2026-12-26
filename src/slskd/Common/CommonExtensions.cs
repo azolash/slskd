@@ -1,18 +1,33 @@
-﻿// <copyright file="CommonExtensions.cs" company="slskd Team">
-//     Copyright (c) slskd Team. All rights reserved.
-//
-//     This program is free software: you can redistribute it and/or modify
-//     it under the terms of the GNU Affero General Public License as published
-//     by the Free Software Foundation, either version 3 of the License, or
-//     (at your option) any later version.
-//
-//     This program is distributed in the hope that it will be useful,
-//     but WITHOUT ANY WARRANTY; without even the implied warranty of
-//     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//     GNU Affero General Public License for more details.
-//
-//     You should have received a copy of the GNU Affero General Public License
-//     along with this program.  If not, see https://www.gnu.org/licenses/.
+// <copyright file="CommonExtensions.cs" company="JP Dillingham">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) JP Dillingham.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: JP Dillingham
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
 namespace slskd
@@ -29,6 +44,7 @@ namespace slskd
     using System.Text.RegularExpressions;
     using System.Threading;
     using System.Threading.Tasks;
+    using Microsoft.AspNetCore.Mvc.ModelBinding;
     using YamlDotNet.Serialization;
     using YamlDotNet.Serialization.NamingConventions;
 
@@ -37,6 +53,8 @@ namespace slskd
     /// </summary>
     public static class CommonExtensions
     {
+        private static readonly JsonSerializerOptions DefaultJsonSerializerOptions = GetJsonSerializerOptions();
+
         /// <summary>
         ///     Times this Task out after the specified TimeSpan.
         /// </summary>
@@ -95,19 +113,40 @@ namespace slskd
         /// <returns>A list of differences between the two objects.</returns>
         public static IEnumerable<(PropertyInfo Property, string FQN, object Left, object Right)> DiffWith(this object left, object right, string parentFqn = null)
         {
-            if (left?.GetType() != right?.GetType())
+            if (left is null || right is null)
             {
-                throw new InvalidCastException($"Unable to diff types {left?.GetType()} and {right?.GetType()}");
+                if (left is null == right is null)
+                {
+                    return [];
+                }
+
+                return [(null, parentFqn ?? string.Empty, left, right)];
+            }
+
+            if (left.GetType() != right.GetType())
+            {
+                throw new InvalidCastException($"Unable to diff types {left.GetType()} and {right.GetType()}");
             }
 
             var differences = new List<(PropertyInfo Property, string FQN, object Left, object Right)>();
 
-            foreach (var prop in left?.GetType().GetProperties())
+            foreach (var prop in left.GetType().GetProperties())
             {
                 var leftVal = prop.GetValue(left);
                 var rightVal = prop.GetValue(right);
                 var propType = prop.PropertyType;
                 var fqn = string.IsNullOrEmpty(parentFqn) ? prop.Name : string.Join(".", parentFqn, prop.Name);
+
+                if (leftVal is null || rightVal is null)
+                {
+                    if (leftVal is null == rightVal is null)
+                    {
+                        continue;
+                    }
+
+                    differences.Add((prop, fqn, leftVal, rightVal));
+                    continue;
+                }
 
                 if (propType.IsArray || (propType.IsGenericType && propType.GetGenericTypeDefinition() == typeof(Dictionary<,>)))
                 {
@@ -188,6 +227,25 @@ namespace slskd
             catch (ObjectDisposedException)
             {
                 // no-op; something else beat us to it
+            }
+        }
+
+        /// <summary>
+        ///     Safely cancels this <see cref="CancellationTokenSource"/> without throwing if it is disposed.
+        /// </summary>
+        /// <param name="cts">The CancellationTokenSource instance.</param>
+        /// <param name="swallowObjectDisposedException">A value indicating whether to swallow ObjectDisposedException, if it occurs.</param>
+        /// <returns>A value indicating whether the cancellation completed successfully.</returns>
+        public static bool Cancel(this CancellationTokenSource cts, bool swallowObjectDisposedException)
+        {
+            try
+            {
+                cts.Cancel();
+                return true;
+            }
+            catch (ObjectDisposedException) when (swallowObjectDisposedException)
+            {
+                return false;
             }
         }
 
@@ -321,7 +379,7 @@ namespace slskd
         /// </summary>
         /// <param name="obj">The object to serialize.</param>
         /// <returns>A string containing the serialized object.</returns>
-        public static string ToJson(this object obj) => JsonSerializer.Serialize(obj, GetJsonSerializerOptions());
+        public static string ToJson(this object obj) => JsonSerializer.Serialize(obj, DefaultJsonSerializerOptions);
 
         /// <summary>
         ///     Serializes this object to yaml.
@@ -345,20 +403,6 @@ namespace slskd
             .Deserialize<T>(str);
 
         /// <summary>
-        ///     Converts a fully qualified remote filename to a local filename based in the provided
-        ///     <paramref name="baseDirectory"/>, swapping directory characters for those specific to the local OS, removing any
-        ///     characters that are invalid for the local OS, and making the path relative to the remote store (including the
-        ///     filename and the parent folder).
-        /// </summary>
-        /// <param name="remoteFilename">The fully qualified remote filename to convert.</param>
-        /// <param name="baseDirectory">The base directory for the local filename.</param>
-        /// <returns>The converted filename.</returns>
-        public static string ToLocalFilename(this string remoteFilename, string baseDirectory)
-        {
-            return Path.Combine(baseDirectory, remoteFilename.ToLocalRelativeFilename());
-        }
-
-        /// <summary>
         ///     Converts the given path to the normalized format (normalizes path separators to backslashes).
         /// </summary>
         /// <remarks>
@@ -369,16 +413,6 @@ namespace slskd
         public static string NormalizePathForSoulseek(this string path)
         {
             return path.Replace('/', '\\');
-        }
-
-        /// <summary>
-        ///     Converts the given path to the local format (normalizes path separators to Path.DirectorySeparatorChar).
-        /// </summary>
-        /// <param name="path">The path to convert.</param>
-        /// <returns>The converted path.</returns>
-        public static string LocalizePath(this string path)
-        {
-            return path.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
         }
 
         /// <summary>
@@ -402,51 +436,36 @@ namespace slskd
         }
 
         /// <summary>
-        ///     Converts a fully qualified remote filename to a local filename, swapping directory characters for those specific
-        ///     to the local OS, removing any characters that are invalid for the local OS, and making the path relative to the
-        ///     remote store (including the filename and the parent folder).
+        ///     Converts a ModelStateDictionary into a human-readable format.
         /// </summary>
-        /// <param name="remoteFilename">The fully qualified remote filename to convert.</param>
-        /// <returns>The converted filename.</returns>
-        public static string ToLocalRelativeFilename(this string remoteFilename)
+        /// <param name="dictionary">The ModelStateDictionary to format.</param>
+        /// <returns>The formatted error string.</returns>
+        public static string GetReadableString(this ModelStateDictionary dictionary)
         {
-            if (string.IsNullOrWhiteSpace(remoteFilename))
+            if (dictionary == null || dictionary.IsValid)
             {
-                throw new ArgumentException($"Invalid remote filename; expected a non-whitespace value, received '{remoteFilename}'", nameof(remoteFilename));
+                return string.Empty;
             }
 
-            // normalize path separators
-            var localizedRemoteFilename = remoteFilename.LocalizePath();
-
-            var parts = localizedRemoteFilename.Split(Path.DirectorySeparatorChar);
-
-            if (parts.Length == 1)
-            {
-                return parts.First().ReplaceInvalidFileNameCharacters();
-            }
-
-            var file = parts.Last().ReplaceInvalidFileNameCharacters();
-            var directory = parts.Reverse().Skip(1).Take(1).Single().ReplaceInvalidFileNameCharacters();
-
-            return Path.Combine(directory, file);
+            return dictionary.Values
+                .Where(v => v.Errors.Any())
+                .Select(v =>
+                    v.Errors
+                        .Select(e => GetErrorAndOrExceptionMessage(e))
+                        .Aggregate((a, b) => string.Join(", ", new[] { a, b })))
+                .Aggregate((a, b) => string.Join(" ", new[] { a, b }));
         }
 
         /// <summary>
-        ///     Replaces any occurrence of an invalid filename character with the specified <see paramref="replacement"/>.
+        ///     Returns the <see cref="ModelError.ErrorMessage"/>, the <see cref="Exception.Message"/> for the ModelError, or both if both are present.
         /// </summary>
-        /// <param name="path">The path to sanitize.</param>
-        /// <param name="replacement">The character with which to replace invalid characters.</param>
-        /// <returns>The sanitized path.</returns>
-        public static string ReplaceInvalidFileNameCharacters(this string path, char replacement = '_')
+        /// <param name="error">The ModelError from which to retrieve the error message.</param>
+        /// <returns>The retrieved error message.</returns>
+        public static string GetErrorAndOrExceptionMessage(this ModelError error)
         {
-            var sanitized = path;
-
-            foreach (var c in Path.GetInvalidFileNameChars())
-            {
-                sanitized = sanitized.Replace(c, replacement);
-            }
-
-            return sanitized;
+            var ex = error?.Exception?.Message;
+            return string.IsNullOrEmpty(error?.ErrorMessage) ? ex :
+                string.IsNullOrEmpty(ex) ? error?.ErrorMessage : $"{error?.ErrorMessage} ({ex})";
         }
 
         /// <summary>
@@ -483,13 +502,22 @@ namespace slskd
         /// <typeparam name="T">The type to which to deserialize the string.</typeparam>
         /// <param name="str">The string to deserialize.</param>
         /// <returns>The new object deserialized from the string.</returns>
-        public static T FromJson<T>(this string str) => JsonSerializer.Deserialize<T>(str, GetJsonSerializerOptions());
+        public static T FromJson<T>(this string str) => JsonSerializer.Deserialize<T>(str, DefaultJsonSerializerOptions);
 
-        private static JsonSerializerOptions GetJsonSerializerOptions()
+        /// <summary>
+        ///     Applies the standard json serializer options to the specified instance.
+        /// </summary>
+        /// <param name="opt">The instance.</param>
+        /// <returns>The instances with the standard options applied.</returns>
+        public static JsonSerializerOptions WithStandardOptions(this JsonSerializerOptions opt)
+            => GetJsonSerializerOptions(opt);
+
+        private static JsonSerializerOptions GetJsonSerializerOptions(JsonSerializerOptions opt = null)
         {
-            var options = new JsonSerializerOptions();
+            var options = opt ?? new JsonSerializerOptions();
             options.Converters.Add(new IPAddressConverter());
             options.Converters.Add(new JsonStringEnumConverter());
+            options.Converters.Add(new KnownUnsupportedTypeConverter());
             options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
             options.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
             return options;
