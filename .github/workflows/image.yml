@@ -19,6 +19,6 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          build-args: VERSION=0.0.1.0
+          build-args: VERSION=0.26.2.0
           push: true
           tags: ghcr.io/azolash/slskd:latest
