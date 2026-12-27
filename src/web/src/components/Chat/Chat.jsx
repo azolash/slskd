@@ -164,10 +164,6 @@ class Chat extends Component {
     (this.state.active || '').length > 0 &&
     (this.state.message || '').length > 0;
 
-  focusInput = () => {
-    this.messageRef.current.focus();
-  };
-
   formatTimestamp = (timestamp) => {
     const date = new Date(timestamp);
     const dtfUS = new Intl.DateTimeFormat('en', {
