@@ -70,7 +70,7 @@ const TransfersHeader = ({
   server = { isConnected: true },
   transfers,
 }) => {
-  const [removeOption, setRemoveOption] = useState('Succeeded');
+  const [removeOption, setRemoveOption] = useState('Completed');
   const [cancelOption, setCancelOption] = useState('All');
   const [retryOption, setRetryOption] = useState('Errored');
 
