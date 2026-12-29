@@ -1,7 +1,7 @@
 name: image
 on:
   push:
-    branches: [main]
+    branches: [main, test]
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,4 +21,4 @@ jobs:
           context: .
           build-args: VERSION=0.26.2.0
           push: true
-          tags: ghcr.io/azolash/slskd:latest
+          tags: ghcr.io/azolash/slskd:${{ github.ref_name }}
