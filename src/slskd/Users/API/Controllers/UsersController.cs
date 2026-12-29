@@ -75,6 +75,13 @@ namespace slskd.Users.API
         private IOptionsSnapshot<Options> OptionsSnapshot { get; }
         private ILogger Log { get; set; } = Serilog.Log.ForContext<UsersController>();
 
+        [HttpGet("{username}/group")]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
+        public async Task<IActionResult> Group([FromRoute, UrlEncoded, Required] string username)
+        {
+            return Ok(await Users.GetOrFetchGroupAsync(username, false));
+        }
+
         /// <summary>
         ///     Retrieves the address of the specified <paramref name="username"/>.
         /// </summary>
