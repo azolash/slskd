@@ -1366,8 +1366,9 @@ namespace slskd.Transfers.Downloads
                 var sanitizedUsername = FileSafety.SanitizePathSegment(transfer.Username);
                 var sanitizedFilename = FileSafety.GetFileNameSafely(transfer.Filename, sanitize: true);
                 var sanitizedRemotePath = FileSafety.GetDirectoryNameSafely(transfer.Filename, sanitize: true) ?? string.Empty;
+                var lastFolder = System.IO.Path.GetFileName(sanitizedRemotePath);
 
-                var incompleteFilename = FileSafety.CombineSafely(incompleteDirectory, sanitizedUsername, sanitizedRemotePath, sanitizedFilename);
+                var incompleteFilename = FileSafety.CombineSafely(incompleteDirectory, lastFolder, sanitizedFilename);
 
                 Log.Debug("Incomplete file for {Filename} from {Username} will be: {IncompleteFilename}", FileSafety.GetFileNameSafely(transfer.Filename), transfer.Username, incompleteFilename);
 
