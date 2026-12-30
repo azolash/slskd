@@ -1,6 +1,11 @@
 name: image
+run-name: ${{ inputs.note || github.ref_name }}
 on:
   workflow_dispatch:
+    inputs:
+      note:
+        description: What changed?
+        required: true
 jobs:
   build:
     runs-on: ubuntu-latest
