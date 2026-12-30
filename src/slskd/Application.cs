@@ -850,7 +850,7 @@ namespace slskd
                     if (over.Files || over.Megabytes)
                     {
                         LogRejection(username, "Weekly limits exceeded");
-                        throw new DownloadEnqueueException("You've reached your weekly limit, come back next week.");
+                        throw new DownloadEnqueueException("Weekly limit reached, come back in a few days.");
                     }
                 }
 
@@ -876,7 +876,7 @@ namespace slskd
                     if (over.Files || over.Megabytes)
                     {
                         LogRejection(username, "Daily limits exceeded");
-                        throw new DownloadEnqueueException("You've reached your daily limit, come back tomorrow.");
+                        throw new DownloadEnqueueException("Daily limit reached, come back tomorrow.");
                     }
                 }
 

@@ -764,6 +764,9 @@ namespace slskd.Transfers.Uploads
                         * transfer record updated so that it's no longer in Queued | Locally
                         * Soulseek.NET already tracking an identical upload (slskd <> Soulseek.NET desync)
                     */
+
+                    Log.Error("Upload of {Filename} to {Username} failed: {Error}", filename, username, task.Exception.GetBaseException().Message);
+
                     if (!TryFail(id, task.Exception))
                     {
                         Log.Error(task.Exception, "Failed to clean up transfer {Id} after failed execution: {Message}", id, task.Exception.Message);
