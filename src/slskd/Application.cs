@@ -837,7 +837,7 @@ namespace slskd
                     if (failureLimit is not null && stats.WeeklyFailedFiles >= failureLimit)
                     {
                         Log.Information("Rejected enqueue request for user {Username}: Weekly failure limit met or exceeded", username);
-                        throw new DownloadEnqueueException("Too many failed transfers this week");
+                        throw new DownloadEnqueueException("Your downloads keep failing. Check your connection and try again in a few days.");
                     }
 
                     var over = OverLimits(
@@ -850,7 +850,7 @@ namespace slskd
                     if (over.Files || over.Megabytes)
                     {
                         Log.Information("Rejected enqueue request for user {Username}: Weekly limits exceeded", username);
-                        throw new DownloadEnqueueException($"Too many {(over.Files ? "files" : "megabytes")} this week");
+                        throw new DownloadEnqueueException("You've reached your weekly limit, come back next week.");
                     }
                 }
 
@@ -863,7 +863,7 @@ namespace slskd
                     if (failureLimit is not null && stats.DailyFailedFiles >= failureLimit)
                     {
                         Log.Information("Rejected enqueue request for user {Username}: Daily failure limit met or exceeded", username);
-                        throw new DownloadEnqueueException("Too many failed transfers today");
+                        throw new DownloadEnqueueException("Your downloads keep failing. Check your connection and try again tomorrow.");
                     }
 
                     var over = OverLimits(
@@ -876,7 +876,7 @@ namespace slskd
                     if (over.Files || over.Megabytes)
                     {
                         LogRejection(username, "Daily limits exceeded");
-                        throw new DownloadEnqueueException($"Too many {(over.Files ? "files" : "megabytes")} today");
+                        throw new DownloadEnqueueException("You've reached your daily limit, come back tomorrow.");
                     }
                 }
 
