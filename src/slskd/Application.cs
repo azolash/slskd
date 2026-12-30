@@ -76,6 +76,26 @@ namespace slskd
 
     public sealed class Application : IApplication
     {
+
+        private System.Collections.Concurrent.ConcurrentDictionary<(string Username, string Reason), int> RejectionCounts { get; } = new();
+
+        private void LogRejection(string username, string reason)
+        {
+            var key = (username, reason);
+
+            // the first rejection of a burst schedules the summary line
+            if (RejectionCounts.AddOrUpdate(key, 1, (_, count) => count + 1) == 1)
+            {
+                _ = System.Threading.Tasks.Task.Delay(5000).ContinueWith(task =>
+                {
+                    if (RejectionCounts.TryRemove(key, out var total))
+                    {
+                        Log.Information("Rejected {Count} requests from {Username}: {Reason}", total, username, reason);
+                    }
+                });
+            }
+        }
+
         /// <summary>
         ///     The name of the default user group.
         /// </summary>
