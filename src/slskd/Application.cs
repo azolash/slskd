@@ -817,7 +817,7 @@ namespace slskd
 
                     if (over.Files || over.Megabytes)
                     {
-                        Log.Information("Rejected enqueue request for user {Username}: Queued limits exceeded", username);
+                        LogRejection(username, "Queued limits exceeded");
 
                         // note: return exactly 'Too many files' or 'Too many megabytes' to ensure interop with other clients.
                         // these messages are retryable, while anything else is not
@@ -875,7 +875,7 @@ namespace slskd
 
                     if (over.Files || over.Megabytes)
                     {
-                        Log.Information("Rejected enqueue request for user {Username}: Daily limits exceeded", username);
+                        LogRejection(username, "Daily limits exceeded");
                         throw new DownloadEnqueueException($"Too many {(over.Files ? "files" : "megabytes")} today");
                     }
                 }
