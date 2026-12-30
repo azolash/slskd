@@ -514,7 +514,7 @@ namespace slskd.Transfers.Uploads
             }
             catch (NotFoundException ex)
             {
-                Log.Error(ex, "Upload of {Filename} to user {Username} failed: {Message}", transfer.Filename, transfer.Username, ex.Message);
+                Log.Error("Upload of {Filename} to user {Username} failed: {Message}", transfer.Filename, transfer.Username, ex.GetBaseException().Message);
 
                 SynchronizedUpdate(transfer, semaphore: syncRoot, cancellationToken: CancellationToken.None);
                 TryFail(transfer.Id, "File could not be found", TransferStates.Completed | TransferStates.Aborted);
