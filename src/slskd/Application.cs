@@ -836,7 +836,7 @@ namespace slskd
 
                     if (failureLimit is not null && stats.WeeklyFailedFiles >= failureLimit)
                     {
-                        Log.Information("Rejected enqueue request for user {Username}: Weekly failure limit met or exceeded", username);
+                        LogRejection(username, "Weekly failure limit met or exceeded");
                         throw new DownloadEnqueueException("Your downloads keep failing. Check your connection and try again in a few days.");
                     }
 
@@ -849,7 +849,7 @@ namespace slskd
 
                     if (over.Files || over.Megabytes)
                     {
-                        Log.Information("Rejected enqueue request for user {Username}: Weekly limits exceeded", username);
+                        LogRejection(username, "Weekly limits exceeded");
                         throw new DownloadEnqueueException("You've reached your weekly limit, come back next week.");
                     }
                 }
@@ -862,7 +862,7 @@ namespace slskd
 
                     if (failureLimit is not null && stats.DailyFailedFiles >= failureLimit)
                     {
-                        Log.Information("Rejected enqueue request for user {Username}: Daily failure limit met or exceeded", username);
+                        LogRejection(username, "Daily failure limit met or exceeded");
                         throw new DownloadEnqueueException("Your downloads keep failing. Check your connection and try again tomorrow.");
                     }
 
