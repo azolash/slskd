@@ -765,7 +765,16 @@ namespace slskd.Transfers.Uploads
                         * Soulseek.NET already tracking an identical upload (slskd <> Soulseek.NET desync)
                     */
 
-                    Log.Error("Upload of {Filename} to {Username} failed: {Error}", filename, username, task.Exception.GetBaseException().Message);
+                    var error = task.Exception.GetBaseException().Message;
+
+                    if (error.StartsWith("Failed to upload file", StringComparison.Ordinal))
+                    {
+                        Log.Error("{Error}", error);
+                    }
+                    else
+                    {
+                        Log.Error("Upload of {Filename} to {Username} failed: {Error}", filename, username, error);
+                    }
 
                     if (!TryFail(id, task.Exception))
                     {
