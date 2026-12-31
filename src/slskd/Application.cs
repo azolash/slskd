@@ -77,6 +77,8 @@ namespace slskd
     public sealed class Application : IApplication
     {
 
+        private DateTime LastClosedConnectionWarning { get; set; }
+
         private System.Collections.Concurrent.ConcurrentDictionary<(string Username, string Reason), int> RejectionCounts { get; } = new();
 
         private void LogRejection(string username, string reason)
@@ -993,6 +995,17 @@ namespace slskd
 
         private void Client_DiagnosticGenerated(object sender, DiagnosticEventArgs args)
         {
+            if (args.Message.StartsWith("Error handling peer message: QueueDownload", StringComparison.Ordinal)
+                && args.Message.Contains("The underlying Tcp connection is closed", StringComparison.Ordinal))
+            {
+                if (DateTime.UtcNow - LastClosedConnectionWarning < TimeSpan.FromMinutes(1))
+                {
+                    return;
+                }
+
+                LastClosedConnectionWarning = DateTime.UtcNow;
+            }
+
             static LogEventLevel TranslateLogLevel(DiagnosticLevel diagnosticLevel) => diagnosticLevel switch
             {
                 DiagnosticLevel.Trace => LogEventLevel.Verbose,
