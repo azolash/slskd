@@ -1870,9 +1870,8 @@ namespace slskd
                     // response will be sent to the requestor.
                     return response;
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    Log.Warning(ex, "Failed to resolve search response: {Message}", ex.Message);
                     throw;
                 }
             }
