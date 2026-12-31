@@ -76,6 +76,28 @@ namespace slskd
 
     public sealed class Application : IApplication
     {
+
+        private DateTime LastClosedConnectionWarning { get; set; }
+
+        private System.Collections.Concurrent.ConcurrentDictionary<(string Username, string Reason), int> RejectionCounts { get; } = new();
+
+        private void LogRejection(string username, string reason)
+        {
+            var key = (username, reason);
+
+            // the first rejection of a burst schedules the summary line
+            if (RejectionCounts.AddOrUpdate(key, 1, (_, count) => count + 1) == 1)
+            {
+                _ = System.Threading.Tasks.Task.Delay(5000).ContinueWith(task =>
+                {
+                    if (RejectionCounts.TryRemove(key, out var total))
+                    {
+                        Log.Information("Rejected {Count} requests from {Username}: {Reason}", total, username, reason);
+                    }
+                });
+            }
+        }
+
         /// <summary>
         ///     The name of the default user group.
         /// </summary>
@@ -797,7 +819,7 @@ namespace slskd
 
                     if (over.Files || over.Megabytes)
                     {
-                        Log.Information("Rejected enqueue request for user {Username}: Queued limits exceeded", username);
+                        LogRejection(username, "Queued limits exceeded");
 
                         // note: return exactly 'Too many files' or 'Too many megabytes' to ensure interop with other clients.
                         // these messages are retryable, while anything else is not
@@ -816,8 +838,8 @@ namespace slskd
 
                     if (failureLimit is not null && stats.WeeklyFailedFiles >= failureLimit)
                     {
-                        Log.Information("Rejected enqueue request for user {Username}: Weekly failure limit met or exceeded", username);
-                        throw new DownloadEnqueueException("Too many failed transfers this week");
+                        LogRejection(username, "Weekly failure limit met or exceeded");
+                        throw new DownloadEnqueueException("Your downloads keep failing. Check your connection and try again in a few days.");
                     }
 
                     var over = OverLimits(
@@ -829,8 +851,8 @@ namespace slskd
 
                     if (over.Files || over.Megabytes)
                     {
-                        Log.Information("Rejected enqueue request for user {Username}: Weekly limits exceeded", username);
-                        throw new DownloadEnqueueException($"Too many {(over.Files ? "files" : "megabytes")} this week");
+                        LogRejection(username, "Weekly limits exceeded");
+                        throw new DownloadEnqueueException("Weekly limit reached, come back in a few days.");
                     }
                 }
 
@@ -842,8 +864,8 @@ namespace slskd
 
                     if (failureLimit is not null && stats.DailyFailedFiles >= failureLimit)
                     {
-                        Log.Information("Rejected enqueue request for user {Username}: Daily failure limit met or exceeded", username);
-                        throw new DownloadEnqueueException("Too many failed transfers today");
+                        LogRejection(username, "Daily failure limit met or exceeded");
+                        throw new DownloadEnqueueException("Your downloads keep failing. Check your connection and try again tomorrow.");
                     }
 
                     var over = OverLimits(
@@ -855,8 +877,8 @@ namespace slskd
 
                     if (over.Files || over.Megabytes)
                     {
-                        Log.Information("Rejected enqueue request for user {Username}: Daily limits exceeded", username);
-                        throw new DownloadEnqueueException($"Too many {(over.Files ? "files" : "megabytes")} today");
+                        LogRejection(username, "Daily limits exceeded");
+                        throw new DownloadEnqueueException("Daily limit reached, come back tomorrow.");
                     }
                 }
 
@@ -973,6 +995,17 @@ namespace slskd
 
         private void Client_DiagnosticGenerated(object sender, DiagnosticEventArgs args)
         {
+            if (args.Message.StartsWith("Error handling peer message: QueueDownload", StringComparison.Ordinal)
+                && args.Message.Contains("The underlying Tcp connection is closed", StringComparison.Ordinal))
+            {
+                if (DateTime.UtcNow - LastClosedConnectionWarning < TimeSpan.FromMinutes(1))
+                {
+                    return;
+                }
+
+                LastClosedConnectionWarning = DateTime.UtcNow;
+            }
+
             static LogEventLevel TranslateLogLevel(DiagnosticLevel diagnosticLevel) => diagnosticLevel switch
             {
                 DiagnosticLevel.Trace => LogEventLevel.Verbose,
@@ -1850,9 +1883,8 @@ namespace slskd
                     // response will be sent to the requestor.
                     return response;
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    Log.Warning(ex, "Failed to resolve search response: {Message}", ex.Message);
                     throw;
                 }
             }

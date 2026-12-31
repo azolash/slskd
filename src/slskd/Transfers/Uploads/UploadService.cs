@@ -514,8 +514,6 @@ namespace slskd.Transfers.Uploads
             }
             catch (NotFoundException ex)
             {
-                Log.Error(ex, "Upload of {Filename} to user {Username} failed: {Message}", transfer.Filename, transfer.Username, ex.Message);
-
                 SynchronizedUpdate(transfer, semaphore: syncRoot, cancellationToken: CancellationToken.None);
                 TryFail(transfer.Id, "File could not be found", TransferStates.Completed | TransferStates.Aborted);
 
@@ -529,8 +527,6 @@ namespace slskd.Transfers.Uploads
             }
             catch (Exception ex) when (ex is OperationCanceledException || ex is TimeoutException)
             {
-                Log.Error(ex, "Upload of {Filename} to user {Username} failed: {Message}", transfer.Filename, transfer.Username, ex.Message);
-
                 SynchronizedUpdate(transfer, semaphore: syncRoot, cancellationToken: CancellationToken.None);
                 TryFail(transfer.Id, exception: ex);
 
@@ -544,8 +540,6 @@ namespace slskd.Transfers.Uploads
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Upload of {Filename} to user {Username} failed: {Message}", transfer.Filename, transfer.Username, ex.Message);
-
                 SynchronizedUpdate(transfer, semaphore: syncRoot, cancellationToken: CancellationToken.None);
                 TryFail(transfer.Id, exception: ex);
 
@@ -770,6 +764,7 @@ namespace slskd.Transfers.Uploads
                         * transfer record updated so that it's no longer in Queued | Locally
                         * Soulseek.NET already tracking an identical upload (slskd <> Soulseek.NET desync)
                     */
+
                     Log.Error("Upload of {Filename} to {Username} failed: {Error}", filename, username, task.Exception.GetBaseException().Message);
 
                     if (!TryFail(id, task.Exception))
