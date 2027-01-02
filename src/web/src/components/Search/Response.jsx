@@ -103,14 +103,17 @@ class Response extends Component {
         // the api returns file names only, so we need to prepend the directory
         // to make it look like a search result.  we also need to preserve
         // any file selections, so check the old files and assign accordingly
-        const fixedFiles = files.map((file) => ({
-          ...file,
-          filename: `${directory}\\${file.filename}`,
-          selected:
-            oldFiles.find(
-              (f) => f.filename === `${directory}\\${file.filename}`,
-            )?.selected ?? false,
-        }));
+        const fixedFiles = files.map((file) => {
+          const filename = `${directory}\\${file.filename}`;
+          const oldFile = oldFiles.find((f) => f.filename === filename);
+
+          return {
+            ...file,
+            ...oldFile,
+            filename,
+            selected: oldFile?.selected ?? false,
+          };
+        });
 
         oldTree[name] = fixedFiles;
         this.setState({ tree: { ...oldTree } });

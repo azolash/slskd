@@ -76,16 +76,10 @@ export const parseFiltersFromString = (string) => {
   filters.minFilesInFolder =
     getNthMatch(string, /(minfif|minfilesinfolder):(\d+)/iu, 2) ||
     filters.minFilesInFolder;
-  const minSampleRate = getNthMatch(
-    string,
-    /(minsr|minsamplerate):(\d+k?)/iu,
-    2,
-  );
+  const sampleRate = string.match(/(minsr|minsamplerate):(\d+)(k?)/iu);
 
-  if (minSampleRate) {
-    filters.minSampleRate =
-      Number.parseInt(minSampleRate, 10) *
-      (/k$/iu.test(minSampleRate) ? 1_000 : 1);
+  if (sampleRate) {
+    filters.minSampleRate = Number(sampleRate[2]) * (sampleRate[3] ? 1_000 : 1);
   }
 
   filters.isVBR = Boolean(/isvbr/iu.test(string));

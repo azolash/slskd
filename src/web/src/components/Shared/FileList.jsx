@@ -22,16 +22,18 @@ const FileList = ({
   const [sortDirection, setSortDirection] = useState('asc');
 
   const sortedFiles = [...files].sort((a, b) => {
-    let aValue = a[sortBy];
-    let bValue = b[sortBy];
+    const keys =
+      sortBy === 'bitRate' ? ['sampleRate', 'bitDepth', 'bitRate'] : [sortBy];
 
-    if (sortBy === 'size' || sortBy === 'length') {
-      aValue = aValue || 0;
-      bValue = bValue || 0;
+    for (const key of keys) {
+      const isNumber = key !== 'filename';
+      const aValue = isNumber ? a[key] || 0 : a[key];
+      const bValue = isNumber ? b[key] || 0 : b[key];
+
+      if (aValue < bValue) return sortDirection === 'asc' ? -1 : 1;
+      if (aValue > bValue) return sortDirection === 'asc' ? 1 : -1;
     }
 
-    if (aValue < bValue) return sortDirection === 'asc' ? -1 : 1;
-    if (aValue > bValue) return sortDirection === 'asc' ? 1 : -1;
     return 0;
   });
 
