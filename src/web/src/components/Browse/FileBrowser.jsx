@@ -65,6 +65,12 @@ const getAttributes = (files) => {
   return '';
 };
 
+// sample rate first, then bit depth, then bitrate
+const getQuality = (file) =>
+  (file.sampleRate || 0) * 100_000_000 +
+  (file.bitDepth || 0) * 1_000_000 +
+  (file.bitRate || 0);
+
 const getFileSortValue = (file, sortBy) => {
   switch (sortBy) {
     case 'name':
@@ -72,7 +78,7 @@ const getFileSortValue = (file, sortBy) => {
     case 'size':
       return file.size || 0;
     case 'attributes':
-      return formatAttributes(file);
+      return getQuality(file);
     case 'length':
       return file.length || 0;
     default:
@@ -87,7 +93,7 @@ const getDirSortValue = (dir, childFiles, sortBy, sep) => {
     case 'size':
       return childFiles.reduce((sum, f) => sum + (f.size || 0), 0);
     case 'attributes':
-      return getAttributes(childFiles);
+      return childFiles.reduce((max, f) => Math.max(max, getQuality(f)), 0);
     case 'length':
       return childFiles.reduce((sum, f) => sum + (f.length || 0), 0);
     default:
@@ -316,7 +322,7 @@ const FileBrowser = ({
       setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
     } else {
       setSortBy(column);
-      setSortDirection('asc');
+      setSortDirection(column === 'name' ? 'asc' : 'desc');
     }
   };
 

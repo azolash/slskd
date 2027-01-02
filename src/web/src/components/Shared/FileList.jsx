@@ -42,7 +42,7 @@ const FileList = ({
       setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
     } else {
       setSortBy(column);
-      setSortDirection('asc');
+      setSortDirection(column === 'filename' ? 'asc' : 'desc');
     }
   };
 
