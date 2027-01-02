@@ -1,5 +1,5 @@
 import * as transfers from '../../lib/transfers';
-import { getDirectoryContents } from '../../lib/users';
+import { browse, getDirectoryContents } from '../../lib/users';
 import { formatBytes, getDirectoryName } from '../../lib/util';
 import FileList from '../Shared/FileList';
 import React, { Component } from 'react';
@@ -100,15 +100,37 @@ class Response extends Component {
 
         const { files, name } = theRootDirectory;
 
-        // the api returns file names only, so we need to prepend the directory
-        // to make it look like a search result.  we also need to preserve
-        // any file selections, so check the old files and assign accordingly
+        // some clients leave attributes out of folder replies, so fill the gaps from browse
+        const isBlankAudio = (file) =>
+          /\.(flac|mp3|wav|aif|aiff|m4a|ogg|opus|wma|aac|ape|wv|alac|dsf|dff)$/iu.test(
+            file.filename,
+          ) &&
+          !file.bitRate &&
+          !file.sampleRate &&
+          !file.length;
+
+        let browsedFiles = [];
+
+        if (files.some(isBlankAudio)) {
+          try {
+            const shares = await browse({ username });
+            const folder = [
+              ...(shares.directories ?? []),
+              ...(shares.lockedDirectories ?? []),
+            ].find((d) => d.name === name);
+            browsedFiles = folder?.files ?? [];
+          } catch (error) {
+            console.warn('browse fallback failed', error);
+          }
+        }
+
         const fixedFiles = files.map((file) => {
           const filename = `${directory}\\${file.filename}`;
           const oldFile = oldFiles.find((f) => f.filename === filename);
 
           return {
             ...file,
+            ...browsedFiles.find((f) => f.filename === file.filename),
             ...oldFile,
             filename,
             selected: oldFile?.selected ?? false,
