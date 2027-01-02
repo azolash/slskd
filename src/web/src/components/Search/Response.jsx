@@ -102,7 +102,7 @@ class Response extends Component {
 
         // some clients leave attributes out of folder replies, so fill the gaps from browse
         const isBlankAudio = (file) =>
-          /\.(flac|mp3|wav|aif|aiff|m4a|ogg|opus|wma|aac|ape|wv|alac|dsf|dff)$/iu.test(
+          /\.(?:flac|mp3|wav|aif|aiff|m4a|ogg|opus|wma|aac|ape|wv|alac|dsf|dff)$/iu.test(
             file.filename,
           ) &&
           !file.bitRate &&
